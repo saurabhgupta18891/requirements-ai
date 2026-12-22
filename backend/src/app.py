@@ -149,7 +149,7 @@ def start(req: StartRequest):
 
     status = "completed" if result.get("current_stage") == "done" else "interrupted"
     serialized = _serialize_state(result)
-    product_name = req.product_context.get("name") if req.product_context else None
+    product_name = req.product_context.get("product_name") if req.product_context else None
 
     try:
         write_run(
