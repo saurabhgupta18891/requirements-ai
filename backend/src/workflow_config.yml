@@ -1,0 +1,45 @@
+# RequirementsAI pipeline — each stage is a separate agent module.
+# Add a new stage by creating agents/<name>.py and adding an entry here.
+
+pipeline:
+  stages:
+    - id: feature_to_story
+      module: agents.feature_to_story
+      function: run
+      state_output_key: user_stories
+      existing_key: user_stories_existing
+      guidelines_validation_level: story
+      enabled: true
+      post_nodes:
+        - node: review
+          enabled: true
+        - node: testcase
+          mode: parallel
+          enabled: true
+
+    - id: story_to_task
+      module: agents.story_to_task
+      function: run
+      state_output_key: tasks
+      existing_key: tasks_existing
+      guidelines_validation_level: task
+      enabled: true
+      post_nodes:
+        - node: review
+          enabled: true
+
+  special_nodes:
+    review: agents.review
+    testcase: agents.req_to_testcase
+    impact_analysis: agents.impact_analysis
+    guidelines_validate: agents.guidelines_validation
+    guidelines_regenerate: agents.guidelines_validation
+    resolve_duplicates: agents.delta_requirement
+
+  service_catalog:
+    - id: llm
+      module: tools.llm
+      function: get_llm_client
+    - id: session_store
+      module: tools.session_store
+      function: get_last_session
