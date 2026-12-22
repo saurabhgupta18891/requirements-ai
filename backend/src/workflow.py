@@ -6,6 +6,7 @@ an entry to workflow_config.yml. No changes to this file are needed.
 
 import importlib
 import logging
+from pathlib import Path
 from typing import Any, Callable, Dict
 
 import yaml
@@ -18,7 +19,7 @@ from tools.models import WorkflowState
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_PATH = "workflow_config.yml"
+_CONFIG_PATH = Path(__file__).parent / "workflow_config.yml"
 
 
 def _load_config() -> Dict[str, Any]:
