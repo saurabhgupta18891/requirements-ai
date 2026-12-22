@@ -114,5 +114,5 @@ def run(state: WorkflowState) -> Dict[str, Any]:
     logger.info("story_to_task: generated %d tasks", len(tasks))
     return {
         "tasks": tasks,
-        "current_stage": "done",
+        "current_stage": "task_to_acceptance",
     }

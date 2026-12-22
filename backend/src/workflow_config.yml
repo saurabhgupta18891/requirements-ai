@@ -28,6 +28,17 @@ pipeline:
         - node: review
           enabled: true
 
+    - id: task_to_acceptance
+      module: agents.task_to_acceptance
+      function: run
+      state_output_key: acceptance_criteria
+      existing_key: acceptance_criteria_existing
+      guidelines_validation_level: acceptance_criteria
+      enabled: true
+      post_nodes:
+        - node: review
+          enabled: true
+
   special_nodes:
     review: agents.review
     testcase: agents.req_to_testcase
