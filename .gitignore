@@ -39,3 +39,7 @@ data/
 output/
 *.sqlite
 *.db
+
+# Logs (keep folder structure, ignore log files)
+logs/*.log
+logs/*.log.*

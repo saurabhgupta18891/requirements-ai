@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Auth
     auth_enabled: bool = False
 
+    # Logging
+    debug: bool = False
+    log_level: str = "INFO"
+
     # Observability
     langfuse_public_key: Optional[str] = None
     langfuse_secret_key: Optional[str] = None

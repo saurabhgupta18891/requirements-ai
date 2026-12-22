@@ -1,0 +1,60 @@
+"""Centralised logging setup.
+
+Call setup_logging() once at application startup.
+All loggers in the app inherit this configuration automatically.
+
+Log files:
+  logs/backend.log       — rotating, 10 MB max, 5 backups kept
+  stdout                 — same content, for docker / terminal visibility
+
+Format:
+  2026-12-22 14:05:01,123 | INFO  | agents.feature_to_story | Generated 5 user stories
+"""
+
+import logging
+import logging.handlers
+import os
+from pathlib import Path
+
+
+LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
+LOG_FILE = LOG_DIR / "backend.log"
+
+FMT = "%(asctime)s | %(levelname)-5s | %(name)s | %(message)s"
+DATE_FMT = "%Y-%m-%d %H:%M:%S"
+
+
+def setup_logging(level: str = "INFO") -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+    root = logging.getLogger()
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))
+
+    # Avoid adding duplicate handlers if called more than once
+    if root.handlers:
+        return
+
+    formatter = logging.Formatter(FMT, datefmt=DATE_FMT)
+
+    # Rotating file handler — 10 MB per file, keep 5 backups
+    file_handler = logging.handlers.RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=10 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    file_handler.setFormatter(formatter)
+    root.addHandler(file_handler)
+
+    # Console handler — same format for terminal/docker
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    root.addHandler(console_handler)
+
+    # Quiet noisy third-party loggers
+    for noisy in ("httpx", "httpcore", "openai", "psycopg", "psycopg_pool"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    logging.getLogger(__name__).info(
+        "Logging initialised — file: %s, level: %s", LOG_FILE, level.upper()
+    )
