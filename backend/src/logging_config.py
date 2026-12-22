@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 
 
-LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
+LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
 LOG_FILE = LOG_DIR / "backend.log"
 
 FMT = "%(asctime)s | %(levelname)-5s | %(name)s | %(message)s"
