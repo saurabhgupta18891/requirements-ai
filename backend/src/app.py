@@ -14,6 +14,7 @@ from config import settings
 from logging_config import setup_logging
 from tools.models import ProductContext, Requirement, WorkflowState
 from tools.session_store import init_tables, write_session, get_last_session
+from tools.run_store import init_table as init_runs_table, write_run, list_runs, get_run
 
 setup_logging(level=settings.log_level if not settings.debug else "DEBUG")
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     global _workflow_app
     logger.info("Starting RequirementsAI API...")
     init_tables()
+    init_runs_table()
     from workflow import build_app
     _workflow_app = build_app()
     logger.info("Workflow ready.")
@@ -141,13 +143,31 @@ def start(req: StartRequest):
     }
 
     config = {"configurable": {"thread_id": thread_id}}
+    t0 = time.perf_counter()
     result = _workflow_app.invoke(initial_state, config=config)
+    duration_ms = int((time.perf_counter() - t0) * 1000)
+
+    status = "completed" if result.get("current_stage") == "done" else "interrupted"
+    serialized = _serialize_state(result)
+    product_name = req.product_context.get("name") if req.product_context else None
+
+    try:
+        write_run(
+            thread_id=thread_id,
+            status=status,
+            result=serialized,
+            product_name=product_name,
+            model_alias=req.model_alias or settings.llm_default_model,
+            duration_ms=duration_ms,
+        )
+    except Exception:
+        logger.exception("run_store | failed to persist run %s", thread_id)
 
     return StartResponse(
         thread_id=thread_id,
-        status="completed" if result.get("current_stage") == "done" else "interrupted",
+        status=status,
         current_stage=result.get("current_stage"),
-        result=_serialize_state(result),
+        result=serialized,
     )
 
 
@@ -182,6 +202,21 @@ def get_session(username: str):
 def save_session(username: str, body: Dict[str, Any]):
     write_session(username, body.get("thread_id", ""), body.get("ui_state", {}))
     return {"status": "saved"}
+
+
+@app.get("/runs")
+def get_runs(limit: int = 50):
+    """List recent pipeline runs (summary, no full payloads)."""
+    return list_runs(limit=limit)
+
+
+@app.get("/runs/{thread_id}")
+def get_run_detail(thread_id: str):
+    """Fetch the full output of a single run by thread_id."""
+    run = get_run(thread_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
 
 
 @app.get("/config")
