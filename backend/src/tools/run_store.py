@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 import psycopg2
 
 from config import settings
+from tools.auth import LOCAL_USER_ID
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,9 @@ CREATE TABLE IF NOT EXISTS runs (
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
 -- Items a human rejected in review, keyed by stage output ({"user_stories": [...]}); held back from later stages.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS rejected_requirements JSONB NOT NULL DEFAULT '{}';
+-- Owner (Clerk user id). NULL = created before accounts existed; treated as the local user.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS user_id TEXT;
+CREATE INDEX IF NOT EXISTS runs_user_idx ON runs (user_id, created_at DESC);
 -- Stage 4 output (test cases generated from the acceptance criteria).
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS test_cases JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS tc_count INTEGER NOT NULL DEFAULT 0;
@@ -70,6 +74,7 @@ def write_run(
     product_name: Optional[str] = None,
     model_alias: Optional[str] = None,
     duration_ms: Optional[int] = None,
+    user_id: str = LOCAL_USER_ID,
 ) -> None:
     feature_requests = result.get("feature_requests") or []
     user_stories = result.get("user_stories") or []
@@ -85,8 +90,8 @@ def write_run(
                     thread_id, status, product_name, model_alias,
                     feature_requests, user_stories, tasks, acceptance_criteria,
                     stories_count, tasks_count, ac_count, duration_ms, existing_matches,
-                    rejected_requirements, test_cases, tc_count
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    rejected_requirements, test_cases, tc_count, user_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (thread_id) DO UPDATE SET
                     status              = EXCLUDED.status,
                     product_name        = EXCLUDED.product_name,
@@ -120,6 +125,7 @@ def write_run(
                     json.dumps(result.get("rejected_requirements") or {}),
                     json.dumps(test_cases),
                     len(test_cases),
+                    user_id,  # not updated on conflict: a run never changes owner
                 ),
             )
         conn.commit()
@@ -133,7 +139,7 @@ def write_run(
     )
 
 
-def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
+def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     with _conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -141,10 +147,11 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
                 SELECT thread_id, created_at, status, product_name, model_alias,
                        stories_count, tasks_count, ac_count, duration_ms, tc_count
                 FROM runs
+                WHERE COALESCE(user_id, %s) = %s
                 ORDER BY created_at DESC
                 LIMIT %s
                 """,
-                (limit,),
+                (LOCAL_USER_ID, user_id, limit),
             )
             rows = cur.fetchall()
     return [
@@ -164,7 +171,8 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
     ]
 
 
-def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
+def get_run(thread_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+    """The run, or None when it does not exist *or belongs to someone else*."""
     with _conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -173,9 +181,9 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
                        feature_requests, user_stories, tasks, acceptance_criteria,
                        stories_count, tasks_count, ac_count, duration_ms, existing_matches,
                        rejected_requirements, test_cases, tc_count
-                FROM runs WHERE thread_id = %s
+                FROM runs WHERE thread_id = %s AND COALESCE(user_id, %s) = %s
                 """,
-                (thread_id,),
+                (thread_id, LOCAL_USER_ID, user_id),
             )
             row = cur.fetchone()
     if not row:

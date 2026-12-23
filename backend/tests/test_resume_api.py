@@ -26,6 +26,7 @@ def api():
          patch.object(app_module, "init_review_table"), patch("tools.requirement_dedup.init_table"), \
          patch("workflow.build_app", return_value=graph), \
          patch.object(app_module, "write_run") as write_run, \
+         patch.object(app_module, "get_run", side_effect=lambda tid, uid: {"thread_id": tid, "status": "interrupted"}), \
          TestClient(app_module.app) as client:
         client.write_run = write_run
         yield client

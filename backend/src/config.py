@@ -38,8 +38,22 @@ class Settings(BaseSettings):
     max_regeneration_loops: int = 3
     batch_size: int = 5
 
-    # Auth
+    # Auth (Clerk). With auth_enabled=False every request is the single local user.
     auth_enabled: bool = False
+    clerk_issuer: Optional[str] = None  # e.g. https://your-app.clerk.accounts.dev
+    clerk_jwks_url: Optional[str] = None  # e.g. https://your-app.clerk.accounts.dev/.well-known/jwks.json
+    clerk_authorized_parties: str = ""  # comma-separated frontend origins allowed in the token's `azp`
+
+    # Billing (Stripe) and usage limits
+    free_runs_per_month: int = 3
+    stripe_secret_key: Optional[str] = None
+    stripe_webhook_secret: Optional[str] = None
+    stripe_price_individual: Optional[str] = None  # $29/month price id
+    stripe_price_team: Optional[str] = None  # $99/month price id
+    frontend_url: str = "http://localhost:5173"  # where Stripe sends users back to
+
+    # CORS: comma-separated origins, or * (restrict in production)
+    cors_origins: str = "*"
 
     # Logging
     debug: bool = False
@@ -58,6 +72,14 @@ class Settings(BaseSettings):
             f"postgresql://{self.db_user}:{self.db_password}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
+
+    @property
+    def authorized_parties_list(self) -> List[str]:
+        return [p.strip() for p in self.clerk_authorized_parties.split(",") if p.strip()]
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()] or ["*"]
 
     @property
     def allowed_models_list(self) -> List[str]:

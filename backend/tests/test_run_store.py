@@ -40,8 +40,8 @@ def test_write_run_persists_existing_matches_as_json():
 
     sql, params = cur.execute.call_args.args
     assert "existing_matches" in sql
-    assert json.loads(params[-4]) == {"user_stories_existing": [MATCH]}
-    assert json.loads(params[-3]) == {}                       # nothing rejected
+    assert json.loads(params[-5]) == {"user_stories_existing": [MATCH]}
+    assert json.loads(params[-4]) == {}                       # nothing rejected
     assert params[8] == 1  # stories_count counts kept items only, not the dropped duplicates
 
 
@@ -49,7 +49,7 @@ def test_write_run_without_duplicates_stores_empty_object():
     conn, cur = _fake_conn()
     with patch.object(run_store, "_conn", return_value=conn):
         run_store.write_run("t-1", "completed", {"user_stories": []})
-    assert json.loads(cur.execute.call_args.args[1][-4]) == {}
+    assert json.loads(cur.execute.call_args.args[1][-5]) == {}
 
 
 def test_get_run_returns_existing_matches():
@@ -57,7 +57,7 @@ def test_get_run_returns_existing_matches():
            {"user_stories_existing": [MATCH]}, {"user_stories": [{"id": "US-009"}]}, [{"id": "TC-001"}], 1)
     conn, _ = _fake_conn(fetchone=row)
     with patch.object(run_store, "_conn", return_value=conn):
-        run = run_store.get_run("t-1")
+        run = run_store.get_run("t-1", "local")
     assert run["existing_matches"] == {"user_stories_existing": [MATCH]}
     assert run["rejected_requirements"] == {"user_stories": [{"id": "US-009"}]}
     assert run["test_cases"] == [{"id": "TC-001"}] and run["tc_count"] == 1
@@ -67,14 +67,14 @@ def test_get_run_defaults_existing_matches_for_old_rows():
     row = ("t-1", None, "completed", "Acme", None, [], [], [], [], 0, 0, 0, None, None, None, None, 0)
     conn, _ = _fake_conn(fetchone=row)
     with patch.object(run_store, "_conn", return_value=conn):
-        run = run_store.get_run("t-1")
+        run = run_store.get_run("t-1", "local")
     assert run["existing_matches"] == {} and run["rejected_requirements"] == {}
 
 
 def test_get_run_missing_returns_none():
     conn, _ = _fake_conn(fetchone=None)
     with patch.object(run_store, "_conn", return_value=conn):
-        assert run_store.get_run("nope") is None
+        assert run_store.get_run("nope", "local") is None
 
 
 def test_init_table_adds_the_column_for_existing_databases():
@@ -89,7 +89,7 @@ def test_write_run_persists_rejected_requirements():
     rejected = {"user_stories": [{"id": "US-002", "review_status": "rejected"}]}
     with patch.object(run_store, "_conn", return_value=conn):
         run_store.write_run("t-1", "interrupted", {"rejected_requirements": rejected})
-    assert json.loads(cur.execute.call_args.args[1][-3]) == rejected
+    assert json.loads(cur.execute.call_args.args[1][-4]) == rejected
 
 
 def test_resumed_run_adds_duration_instead_of_overwriting():
@@ -106,4 +106,4 @@ def test_write_run_persists_test_cases_and_count():
         run_store.write_run("t-1", "completed", {"test_cases": tcs})
     sql, params = cur.execute.call_args.args
     assert "test_cases" in sql and "tc_count" in sql
-    assert json.loads(params[-2]) == tcs and params[-1] == 2
+    assert json.loads(params[-3]) == tcs and params[-2] == 2

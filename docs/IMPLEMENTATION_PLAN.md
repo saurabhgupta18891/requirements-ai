@@ -2,7 +2,7 @@
 
 ## Overview
 
-Eight phases, each ending with a working and tested slice. Nothing half-finished moves to the next phase.
+Nine phases, each ending with a working and tested slice. Nothing half-finished moves to the next phase.
 
 Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Status last audited against the code on 2026-12-23.
 
@@ -14,8 +14,9 @@ Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Statu
 | 4 | HITL review | Week 7 | 🟢 Done — verified end-to-end in a browser against real LLM + Postgres (2026-12-23); see notes in Phase 4 |
 | 5 | Test case generation | Week 8 | 🟢 Done — verified with real LLM and in a browser (2026-12-23); see notes in Phase 5 |
 | 6 | Export + quality hardening | Week 9 | 🟢 Done — verified on a real run and in a browser (2026-12-23); export moved forward from the old Auth + Export + Billing phase |
-| 7 | Impact Analysis | Week 10–11 | ⬜ Not started (needs Neo4j + a second service; moved from Phase 5) |
-| 8 | Auth + Billing | Week 12 | ⬜ Not started |
+| 7 | Auth + Billing | Week 10 | 🟡 Code done and verified with locally generated keys and signed test webhooks; waiting on Clerk + Stripe accounts to verify against the real services |
+| 8 | Deployment + Launch | Week 11 | ⬜ Not started |
+| 9 | Impact Analysis | After launch | ⬜ Deferred until real users have approved the product (needs Neo4j + a second service) |
 
 ---
 
@@ -290,9 +291,76 @@ frontend/tests/
 
 ---
 
-## Phase 7 — Impact Analysis
+## Phase 7 — Auth + Billing
 
-**Goal**: After review, users see which existing services and tests are affected by new requirements.
+**Goal**: Users log in, only ever see their own runs, and are on a free or paid tier. This is the last feature work before deployment.
+
+### Design
+- **Auth**: Clerk. The frontend sends the Clerk session token as `Authorization: Bearer …`; the backend verifies it against Clerk's JWKS (RS256, issuer and `azp` checked) with PyJWT — no Clerk SDK call per request. `AUTH_ENABLED=false` (the default) keeps today's single-user local mode, where every run belongs to the user `local`; it must be `true` in production.
+- **Isolation**: every run carries a `user_id`. Reading, resuming, exporting or reviewing a run that belongs to someone else returns 404 (never 403, so ids cannot be probed). Runs saved before this phase have no owner and are visible only in local mode.
+- **Usage**: one row per started run in `usage_events` (a resume is not a new run), counted per calendar month (UTC). The slot is reserved before the pipeline starts and released if it fails to start, so concurrent starts cannot overshoot the limit and failed runs are not charged.
+- **Free tier**: 3 runs per month; the 4th `POST /start` returns `402` with the usage so the UI can offer an upgrade.
+- **Paid**: Individual $29/month and Team $99/month, both unlimited runs. Prices live in Stripe; the app only holds the two price ids. "Team" is a plan level only — shared team workspaces are not part of this phase.
+- **Billing state** comes from Stripe webhooks (signature verified), never from the browser redirect: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`. A user is paid while the subscription is `active` or `trialing`.
+
+### What to build
+
+#### Backend
+- [x] `tools/auth.py` — Clerk JWT verification (JWKS, RS256 only — algorithm-confusion and `alg: none` tokens are rejected), `current_user` dependency (401 for missing / invalid / expired / wrong issuer or `azp`); the server refuses to start with `AUTH_ENABLED=true` and no Clerk settings
+- [x] `runs.user_id` column (+ index); `write_run`, `list_runs`, `get_run` scoped to the user; ownership check on `/resume`, `/export`, `/reviews`, `/runs/{id}`
+- [x] `tools/usage.py` — `usage_events` table; reserve / release / count for the month; plan lookup from `subscriptions`
+- [x] `tools/billing.py` — `subscriptions` table, Stripe Checkout + customer portal sessions, webhook handling (an older event never overwrites a newer one)
+- [x] Endpoints: `GET /billing/usage`, `POST /billing/checkout {plan}`, `POST /billing/portal`, `POST /billing/webhook`
+- [x] Settings (documented in `backend/.env.example`): Clerk issuer / JWKS URL / authorized parties; Stripe secret key, webhook secret, two price ids; frontend URL for return links; `FREE_RUNS_PER_MONTH`; `CORS_ORIGINS`
+- [x] `/session/*` routes require auth (they were open)
+
+#### Frontend
+- [x] `@clerk/clerk-react`: `ClerkProvider`, sign-in screen when signed out, `UserButton` in the header; no Clerk key → local mode with no sign-in
+- [x] API client attaches the session token (including export downloads)
+- [x] `UsageBanner.tsx` — "2 of 3 free runs used this month", upgrade buttons (Individual / Team), "Manage billing" for paid users, refresh after returning from Stripe
+- [x] New Run: a `402` shows the upgrade prompt instead of a generic error
+
+### Tests
+```
+backend/tests/
+├── test_auth.py               # valid token passes; missing / expired / wrong issuer / wrong azp / bad signature → 401; local mode
+├── test_isolation.py          # user B cannot list, read, resume, export or review user A's run
+├── test_usage.py              # reserve / release, monthly window, limit at 3, paid unlimited
+└── test_billing.py            # checkout session, webhook signature, plan changes, portal
+
+frontend/tests/
+└── UsageBanner.test.tsx       # count display, upgrade CTA at the limit, paid state, 402 handling
+```
+
+### Needs from you before this can run for real
+- A Clerk application (publishable key, JWKS URL, issuer) and a Stripe account with two recurring prices ($29 and $99) and a webhook secret. Until those exist the code is verified with locally generated keys and signed test webhooks only, not against Clerk or Stripe themselves.
+
+**Phase 7 done when:** New user can sign up, run 3 free pipeline runs, see usage counter and upgrade to paid; every run is visible only to its owner.
+
+**Status:** Code, unit tests (backend 301, frontend 145) and a real-stack check are done; the real-stack check ran the backend with auth on against real Postgres and a real LLM (19 of 19 checks): token rejection cases, per-user isolation on every endpoint, the 402 at the free limit, and a real run counted against its owner. Concurrency was checked on the real database (8 simultaneous starts at 2 of 3 used: exactly 1 allowed). **Not yet verified against Clerk or Stripe themselves** — that needs the accounts above; the sign-in screen, a real Checkout payment and a live webhook are first exercised in Phase 8.
+
+---
+
+## Phase 8 — Deployment + Launch
+
+**Goal**: The product is live for real users, then announced on Product Hunt. Impact Analysis (Phase 9) is built only after real users have approved the product.
+
+### What to build
+- [ ] Production config: all secrets from environment variables (Clerk, Stripe, OpenAI, database); `AUTH_ENABLED=true`; CORS restricted to the real frontend origin
+- [ ] Backend on Railway (hobby plan), PostgreSQL + pgvector on Supabase, frontend on Cloudflare Pages — see `docs/DEPLOYMENT_OPTIONS.md`
+- [ ] Dockerfile + start command for the backend; database initialised from `backend/init-db.sql`; corpus seeded
+- [ ] Stripe webhook endpoint registered against the production URL; Clerk production instance and allowed origins
+- [ ] Smoke test on production: sign up → free run → hit the free limit → upgrade → export
+- [ ] Error monitoring and a spend cap on the LLM key
+- [ ] Product Hunt launch: listing, screenshots, short demo
+
+**Phase 8 done when:** A stranger can sign up on the live URL, generate requirements, pay, and export.
+
+---
+
+## Phase 9 — Impact Analysis (after launch)
+
+**Goal**: Build this only once real users have validated the product after deployment and the Product Hunt launch (Phase 8). After review, users see which existing services and tests are affected by new requirements.
 
 ### What to build
 
@@ -329,40 +397,7 @@ backend/tests/
 └── test_impact_node.py         # background worker starts, errors don't block pipeline
 ```
 
-**Phase 7 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
-
----
-
-## Phase 8 — Auth + Billing
-
-**Goal**: Users log in, have isolated runs, and are on a free or paid tier.
-
-### What to build
-
-#### Auth (Clerk)
-- [ ] Install `@clerk/clerk-react` in frontend, `python-clerk-backend-api` in backend
-- [ ] `AppShell` — Clerk `<SignIn>` / `<UserButton>` components
-- [ ] Backend middleware: validate Clerk JWT on all `/api/v1/*` routes
-- [ ] All DB queries scoped to `user_id` from JWT
-
-#### Stripe Billing
-- [ ] Stripe free tier: 3 full pipeline runs/month
-- [ ] `tools/usage.py` — count runs per user per month in DB
-- [ ] `POST /api/v1/billing/checkout` — Stripe Checkout session
-- [ ] `UsageBanner.tsx` — "2 of 3 free runs used this month"
-- [ ] Paid plan: unlimited runs, $29/month (individual) or $99/month (team)
-
-### Tests
-```
-backend/tests/
-├── test_auth_middleware.py    # valid JWT passes, missing/expired JWT returns 401
-└── test_usage.py              # run count increments, limit enforced at 3
-
-frontend/tests/
-└── UsageBanner.test.tsx       # correct count display, upgrade CTA visible at limit
-```
-
-**Phase 8 done when:** New user can sign up, run 3 free pipeline runs, see usage counter and upgrade to paid; every run is visible only to its owner.
+**Phase 9 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
 
 ---
 
@@ -397,16 +432,16 @@ requirements-ai/
 │   │   │   ├── guidelines_regenerate.py  # Phase 2
 │   │   │   ├── review.py                 # Phase 4
 │   │   │   ├── ac_to_testcase.py         # Phase 5
-│   │   │   ├── impact_analysis.py        # Phase 7
+│   │   │   ├── impact_analysis.py        # Phase 9
 │   │   │   └── downstream_promotion.py   # Phase 2
 │   │   ├── tools/
 │   │   │   ├── models.py
 │   │   │   ├── llm.py
 │   │   │   ├── embeddings.py             # Phase 2
 │   │   │   ├── requirement_dedup.py      # Phase 2
-│   │   │   ├── ia_client.py              # Phase 7
+│   │   │   ├── ia_client.py              # Phase 9
 │   │   │   ├── export.py                 # Phase 6
-│   │   │   ├── usage.py                  # Phase 8
+│   │   │   ├── usage.py                  # Phase 7
 │   │   │   └── session_store.py
 │   │   ├── app.py
 │   │   ├── workflow.py
@@ -424,7 +459,7 @@ requirements-ai/
 │   │   └── utils/                        # Phase 3+
 │   ├── tests/
 │   └── package.json
-├── impact-analysis/                      # Phase 7
+├── impact-analysis/                      # Phase 9
 │   ├── src/
 │   │   ├── stages/
 │   │   └── app.py

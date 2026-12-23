@@ -143,7 +143,7 @@ def test_start_rejects_malformed_feature_request(client):
 def test_runs_list_and_detail(client):
     with patch.object(app_module, "list_runs", return_value=[{"thread_id": "t-1"}]) as lr:
         assert client.get("/runs?limit=5").json() == [{"thread_id": "t-1"}]
-        lr.assert_called_once_with(limit=5)
+        lr.assert_called_once_with("local", limit=5)
     with patch.object(app_module, "get_run", return_value={"thread_id": "t-1"}):
         assert client.get("/runs/t-1").json() == {"thread_id": "t-1", "pending_review": None}
     with patch.object(app_module, "get_run", return_value=None):
@@ -152,11 +152,14 @@ def test_runs_list_and_detail(client):
 
 def test_session_endpoints(client):
     with patch.object(app_module, "get_last_session", return_value=None):
-        assert client.get("/session/alice").status_code == 404
+        assert client.get("/session/local").status_code == 404
     with patch.object(app_module, "write_session") as ws:
-        r = client.post("/session/alice", json={"thread_id": "t-1", "ui_state": {"a": 1}})
+        r = client.post("/session/local", json={"thread_id": "t-1", "ui_state": {"a": 1}})
         assert r.json() == {"status": "saved"}
-        ws.assert_called_once_with("alice", "t-1", {"a": 1})
+        ws.assert_called_once_with("local", "t-1", {"a": 1})
+        # a session belongs to its owner: another username is not reachable
+        assert client.post("/session/alice", json={}).status_code == 404
+        assert client.get("/session/alice").status_code == 404
 
 
 def test_config_endpoint(client):

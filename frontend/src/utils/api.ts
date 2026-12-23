@@ -1,16 +1,39 @@
+import { getAuthToken } from './auth'
 import type { PendingReview, ReviewDecision, RunDetail, RunSummary, StageKey } from '../types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8017'
 
+/** A non-2xx API response; `detail` is the parsed FastAPI `detail` (string or object) when there is one. */
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public detail?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+async function failure(res: Response): Promise<ApiError> {
+  const text = await res.text()
+  let detail: unknown
+  try {
+    detail = (JSON.parse(text) as { detail?: unknown }).detail
+  } catch {
+    /* not JSON */
+  }
+  return new ApiError(res.status, text || `HTTP ${res.status}`, detail)
+}
+
+/** Headers for an API call: the Clerk session token when signed in. */
+async function authHeaders(): Promise<Record<string, string>> {
+  const token = await getAuthToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
     ...init,
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...(init?.headers as Record<string, string> | undefined) },
   })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `HTTP ${res.status}`)
-  }
+  if (!res.ok) throw await failure(res)
   return res.json() as Promise<T>
 }
 
@@ -103,6 +126,10 @@ export const resumeRun = (threadId: string, decisions: ReviewDecision[], modelAl
 
 /** Readable message from an API error (unwraps FastAPI's {"detail": "..."} body). */
 export function describeError(err: unknown): string {
+  if (err instanceof ApiError && err.detail && typeof err.detail === 'object') {
+    const message = (err.detail as { message?: unknown }).message
+    if (typeof message === 'string') return message
+  }
   const raw = err instanceof Error ? err.message : String(err)
   try {
     const detail = (JSON.parse(raw) as { detail?: unknown }).detail
@@ -137,11 +164,8 @@ export async function exportRun(
   stages: StageKey[]
 ): Promise<{ blob: Blob; filename: string }> {
   const query = new URLSearchParams({ format, stages: stages.join(',') })
-  const res = await fetch(`${BASE}/runs/${encodeURIComponent(threadId)}/export?${query}`)
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `HTTP ${res.status}`)
-  }
+  const res = await fetch(`${BASE}/runs/${encodeURIComponent(threadId)}/export?${query}`, { headers: await authHeaders() })
+  if (!res.ok) throw await failure(res)
   const extension = EXPORT_FORMATS.find(f => f.key === format)?.extension ?? format
   return {
     blob: await res.blob(),
@@ -159,4 +183,30 @@ export function saveBlob(blob: Blob, filename: string): void {
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+// ── Usage and billing ─────────────────────────────────────────────────────────
+
+export type PlanName = 'free' | 'individual' | 'team' | 'local'
+
+/** Runs used this month. `limit` is null for paid plans; plan "local" means auth is off. */
+export interface Usage {
+  plan: PlanName
+  used: number
+  limit: number | null
+  remaining: number | null
+  period_start: string | null
+  period_end: string | null
+}
+
+export const getUsage = () => request<Usage>('/billing/usage')
+
+export const startCheckout = (plan: 'individual' | 'team') =>
+  request<{ url: string }>('/billing/checkout', { method: 'POST', body: JSON.stringify({ plan }) })
+
+export const openBillingPortal = () => request<{ url: string }>('/billing/portal', { method: 'POST' })
+
+/** True when /start was refused because the free monthly runs are used up. */
+export function isLimitReached(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 402
 }

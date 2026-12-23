@@ -26,6 +26,8 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAUL
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS rejected_requirements JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS test_cases JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS tc_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS user_id TEXT;
+CREATE INDEX IF NOT EXISTS runs_user_idx ON runs (user_id, created_at DESC);
 
 -- Phase 2: embeddings of existing requirements, used by two-step dedup.
 -- source = 'corpus' for seeded sample/existing requirements.
@@ -59,3 +61,23 @@ CREATE TABLE IF NOT EXISTS review_records (
     created_at      TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS review_records_thread_idx ON review_records (thread_id);
+
+-- Phase 7: run quota and subscriptions (also created by tools/usage.py and tools/billing.py at startup).
+CREATE TABLE IF NOT EXISTS usage_events (
+    thread_id   TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS usage_events_user_idx ON usage_events (user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id                 TEXT PRIMARY KEY,
+    plan                    TEXT NOT NULL DEFAULT 'free',
+    status                  TEXT NOT NULL DEFAULT 'none',
+    stripe_customer_id      TEXT,
+    stripe_subscription_id  TEXT,
+    current_period_end      TIMESTAMPTZ,
+    last_event_at           BIGINT NOT NULL DEFAULT 0,
+    updated_at              TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS subscriptions_customer_idx ON subscriptions (stripe_customer_id);

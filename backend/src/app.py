@@ -4,9 +4,10 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -15,6 +16,8 @@ from logging_config import setup_logging
 from tools.models import ProductContext, Requirement, WorkflowState
 from tools.session_store import init_tables, write_session, get_last_session
 from tools.run_store import init_table as init_runs_table, write_run, list_runs, get_run
+from tools import billing, usage
+from tools.auth import User, current_user, validate_auth_config
 from tools.export import ExportError, build_export, parse_stages
 from tools.review_store import init_table as init_review_table, list_review_records
 
@@ -28,9 +31,12 @@ _workflow_app = None
 async def lifespan(app: FastAPI):
     global _workflow_app
     logger.info("Starting RequirementsAI API...")
+    validate_auth_config()  # refuses to start with auth on and no way to verify tokens
     init_tables()
     init_runs_table()
     init_review_table()
+    usage.init_table()
+    billing.init_table()
     try:
         from tools.requirement_dedup import init_table as init_embeddings_table
         init_embeddings_table()
@@ -53,7 +59,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -142,7 +148,7 @@ def _run_status(config: Dict[str, Any]) -> str:
 
 def _persist_run(
     thread_id: str, status: str, serialized: Dict[str, Any], model_alias: Optional[str], duration_ms: int,
-    fallback_product_name: Optional[str] = None,
+    user_id: str, fallback_product_name: Optional[str] = None,
 ) -> None:
     ctx = serialized.get("product_context") or {}
     try:
@@ -153,9 +159,21 @@ def _persist_run(
             product_name=ctx.get("product_name") or fallback_product_name,
             model_alias=model_alias,
             duration_ms=duration_ms,
+            user_id=user_id,
         )
     except Exception:
         logger.exception("run_store | failed to persist run %s", thread_id)
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def _owned_run(thread_id: str, user: User) -> Dict[str, Any]:
+    """The user's run; 404 for unknown runs *and* for other users' runs, so ids cannot be probed."""
+    run = get_run(thread_id, user.id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -166,8 +184,8 @@ def health():
 
 
 @app.post("/start", response_model=StartResponse)
-def start(req: StartRequest):
-    """Start a new requirements decomposition run."""
+def start(req: StartRequest, user: CurrentUser):
+    """Start a new requirements decomposition run (counts against the monthly quota)."""
     thread_id = str(uuid.uuid4())
 
     feature_requests = []
@@ -198,8 +216,25 @@ def start(req: StartRequest):
     }
 
     config = {"configurable": {"thread_id": thread_id}}
+
+    metered = settings.auth_enabled  # local development has no accounts and no limits
+    if metered:
+        try:
+            usage.reserve_run(user.id, thread_id)
+        except usage.LimitReached as exc:
+            raise HTTPException(status_code=402, detail={
+                "code": "free_limit_reached",
+                "message": f"You have used all {settings.free_runs_per_month} free runs this month. Upgrade to keep generating.",
+                "usage": exc.usage,
+            }) from exc
+
     t0 = time.perf_counter()
-    result = _workflow_app.invoke(initial_state, config=config)
+    try:
+        result = _workflow_app.invoke(initial_state, config=config)
+    except Exception:
+        if metered:
+            usage.release_run(thread_id)  # a run that never started is not charged
+        raise
     duration_ms = int((time.perf_counter() - t0) * 1000)
 
     status = _run_status(config)
@@ -207,7 +242,7 @@ def start(req: StartRequest):
     pending = _pending_review(config) if status == "interrupted" else None
     _persist_run(
         thread_id, status, serialized, req.model_alias or settings.llm_default_model, duration_ms,
-        fallback_product_name=(req.product_context or {}).get("product_name"),
+        user_id=user.id, fallback_product_name=(req.product_context or {}).get("product_name"),
     )
 
     return StartResponse(
@@ -220,11 +255,12 @@ def start(req: StartRequest):
 
 
 @app.post("/resume", response_model=StartResponse)
-def resume(req: ResumeRequest):
+def resume(req: ResumeRequest, user: CurrentUser):
     """Resume a run paused for human review, applying the reviewer's decisions."""
     from langgraph.types import Command
     from agents.review import ReviewError, parse_decisions, validate_decisions
 
+    _owned_run(req.thread_id, user)
     config = {"configurable": {"thread_id": req.thread_id}}
     pending = _pending_review(config)
     if pending is None:
@@ -245,7 +281,7 @@ def resume(req: ResumeRequest):
     status = _run_status(config)
     serialized = _serialize_state(result)
     next_pending = _pending_review(config) if status == "interrupted" else None
-    _persist_run(req.thread_id, status, serialized, serialized.get("model_alias"), duration_ms)
+    _persist_run(req.thread_id, status, serialized, serialized.get("model_alias"), duration_ms, user_id=user.id)
 
     return StartResponse(
         thread_id=req.thread_id,
@@ -257,7 +293,9 @@ def resume(req: ResumeRequest):
 
 
 @app.get("/session/{username}")
-def get_session(username: str):
+def get_session(username: str, user: CurrentUser):
+    if username != user.id:  # a user can only read their own session
+        raise HTTPException(status_code=404, detail="No session found")
     session = get_last_session(username)
     if not session:
         raise HTTPException(status_code=404, detail="No session found")
@@ -265,23 +303,23 @@ def get_session(username: str):
 
 
 @app.post("/session/{username}")
-def save_session(username: str, body: Dict[str, Any]):
+def save_session(username: str, body: Dict[str, Any], user: CurrentUser):
+    if username != user.id:
+        raise HTTPException(status_code=404, detail="No session found")
     write_session(username, body.get("thread_id", ""), body.get("ui_state", {}))
     return {"status": "saved"}
 
 
 @app.get("/runs")
-def get_runs(limit: int = 50):
-    """List recent pipeline runs (summary, no full payloads)."""
-    return list_runs(limit=limit)
+def get_runs(user: CurrentUser, limit: int = 50):
+    """List the user's recent pipeline runs (summary, no full payloads)."""
+    return list_runs(user.id, limit=limit)
 
 
 @app.get("/runs/{thread_id}")
-def get_run_detail(thread_id: str):
+def get_run_detail(thread_id: str, user: CurrentUser):
     """Fetch the full output of a single run by thread_id."""
-    run = get_run(thread_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
+    run = _owned_run(thread_id, user)
     run["pending_review"] = None
     if run.get("status") == "interrupted":
         try:
@@ -292,11 +330,9 @@ def get_run_detail(thread_id: str):
 
 
 @app.get("/runs/{thread_id}/export")
-def export_run(thread_id: str, format: str = "xlsx", stages: Optional[str] = None):
+def export_run(thread_id: str, user: CurrentUser, format: str = "xlsx", stages: Optional[str] = None):
     """Download a run as json | markdown | xlsx | jira_csv; `stages` is a comma-separated subset."""
-    run = get_run(thread_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
+    run = _owned_run(thread_id, user)
     try:
         result = build_export(run, format, parse_stages(stages))
     except ExportError as exc:
@@ -309,9 +345,51 @@ def export_run(thread_id: str, format: str = "xlsx", stages: Optional[str] = Non
 
 
 @app.get("/runs/{thread_id}/reviews")
-def get_run_reviews(thread_id: str):
+def get_run_reviews(thread_id: str, user: CurrentUser):
     """Audit trail of review decisions for a run."""
+    _owned_run(thread_id, user)
     return list_review_records(thread_id)
+
+
+# ── Billing ───────────────────────────────────────────────────────────────────
+
+class CheckoutRequest(BaseModel):
+    plan: str
+
+
+def _billing_call(fn, *args):
+    try:
+        return fn(*args)
+    except billing.BillingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@app.get("/billing/usage")
+def billing_usage(user: CurrentUser):
+    """Plan and runs used this month; the local user (auth off) is reported as unlimited."""
+    if not settings.auth_enabled:
+        return {"plan": "local", "used": 0, "limit": None, "remaining": None, "period_start": None, "period_end": None}
+    return usage.get_usage(user.id)
+
+
+@app.post("/billing/checkout")
+def billing_checkout(body: CheckoutRequest, user: CurrentUser):
+    """Start a Stripe Checkout session; the client redirects to the returned url."""
+    return {"url": _billing_call(billing.create_checkout_session, user.id, body.plan)}
+
+
+@app.post("/billing/portal")
+def billing_portal(user: CurrentUser):
+    """Open the Stripe customer portal (change plan, update card, cancel)."""
+    return {"url": _billing_call(billing.create_portal_session, user.id)}
+
+
+@app.post("/billing/webhook")
+async def billing_webhook(request: Request):
+    """Stripe webhook. Unauthenticated by design: trusted only after its signature verifies."""
+    payload = await request.body()
+    signature = request.headers.get("stripe-signature")
+    return await run_in_threadpool(_billing_call, billing.handle_webhook, payload, signature)
 
 
 @app.get("/config")

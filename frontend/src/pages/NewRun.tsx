@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { buildStartRunPayload, describeError, getConfig, startRun } from '../utils/api'
+import { buildStartRunPayload, describeError, getConfig, isLimitReached, startRun } from '../utils/api'
+import { UpgradeActions } from '../components/UsageBanner'
 import ProductContextForm, {
   EMPTY_PRODUCT_CONTEXT,
   validateProductContext,
@@ -29,6 +30,7 @@ export default function NewRun() {
     mutationFn: startRun,
     onSuccess: res => {
       queryClient.invalidateQueries({ queryKey: ['runs'] })
+      queryClient.invalidateQueries({ queryKey: ['usage'] })
       navigate(`/run/${res.thread_id}`)
     },
   })
@@ -88,6 +90,11 @@ export default function NewRun() {
         {mutation.isError && (
           <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-md px-4 py-3">
             {describeError(mutation.error)}
+            {isLimitReached(mutation.error) && (
+              <div className="mt-3">
+                <UpgradeActions />
+              </div>
+            )}
           </div>
         )}
 
