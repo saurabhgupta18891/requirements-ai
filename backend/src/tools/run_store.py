@@ -28,7 +28,18 @@ CREATE TABLE IF NOT EXISTS runs (
     ac_count            INTEGER NOT NULL DEFAULT 0,
     duration_ms         INTEGER
 );
+-- Dedup matches ({"user_stories_existing": [...], "tasks_existing": [...], ...}) so the UI can
+-- show which generated items were dropped as duplicates of existing requirements.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
 """
+
+# State keys holding ExistingMatch lists, one per stage.
+EXISTING_KEYS = ("user_stories_existing", "tasks_existing", "acceptance_criteria_existing")
+
+
+def extract_existing_matches(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Non-empty dedup match lists from a serialized run result."""
+    return {k: result[k] for k in EXISTING_KEYS if result.get(k)}
 
 
 def _conn():
@@ -68,14 +79,15 @@ def write_run(
                 INSERT INTO runs (
                     thread_id, status, product_name, model_alias,
                     feature_requests, user_stories, tasks, acceptance_criteria,
-                    stories_count, tasks_count, ac_count, duration_ms
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    stories_count, tasks_count, ac_count, duration_ms, existing_matches
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (thread_id) DO UPDATE SET
                     status              = EXCLUDED.status,
                     product_name        = EXCLUDED.product_name,
                     user_stories        = EXCLUDED.user_stories,
                     tasks               = EXCLUDED.tasks,
                     acceptance_criteria = EXCLUDED.acceptance_criteria,
+                    existing_matches    = EXCLUDED.existing_matches,
                     stories_count       = EXCLUDED.stories_count,
                     tasks_count         = EXCLUDED.tasks_count,
                     ac_count            = EXCLUDED.ac_count,
@@ -94,6 +106,7 @@ def write_run(
                     len(tasks),
                     len(acceptance_criteria),
                     duration_ms,
+                    json.dumps(extract_existing_matches(result)),
                 ),
             )
         conn.commit()
@@ -143,7 +156,7 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
                 """
                 SELECT thread_id, created_at, status, product_name, model_alias,
                        feature_requests, user_stories, tasks, acceptance_criteria,
-                       stories_count, tasks_count, ac_count, duration_ms
+                       stories_count, tasks_count, ac_count, duration_ms, existing_matches
                 FROM runs WHERE thread_id = %s
                 """,
                 (thread_id,),
@@ -165,4 +178,5 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
         "tasks_count": row[10],
         "ac_count": row[11],
         "duration_ms": row[12],
+        "existing_matches": row[13] or {},
     }

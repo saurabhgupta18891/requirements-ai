@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS runs (
     ac_count            INTEGER NOT NULL DEFAULT 0,
     duration_ms         INTEGER
 );
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
 
 -- Phase 2: embeddings of existing requirements, used by two-step dedup.
 -- source = 'corpus' for seeded sample/existing requirements.

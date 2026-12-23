@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { useRun, isInProgress } from '../hooks/useRun'
 import PipelineSidebar, { STAGES } from '../components/PipelineSidebar'
 import StagePanel from '../components/StagePanel'
-import type { StageKey } from '../types'
+import { EXISTING_KEY_BY_STAGE, type StageKey } from '../types'
 
 export default function PipelineView() {
   const { threadId } = useParams<{ threadId: string }>()
@@ -30,6 +30,12 @@ export default function PipelineView() {
     tasks: run.tasks?.length ?? 0,
     acceptance_criteria: run.acceptance_criteria?.length ?? 0,
   }
+  const existingFor = (key: StageKey) => run.existing_matches?.[EXISTING_KEY_BY_STAGE[key]] ?? []
+  const existingCounts: Record<StageKey, number> = {
+    user_stories: existingFor('user_stories').length,
+    tasks: existingFor('tasks').length,
+    acceptance_criteria: existingFor('acceptance_criteria').length,
+  }
   const stage = STAGES.find(s => s.key === activeStage) ?? STAGES[0]
 
   return (
@@ -54,11 +60,12 @@ export default function PipelineView() {
       <div className="flex gap-8">
         <PipelineSidebar
           counts={counts}
+          existingCounts={existingCounts}
           featureRequestCount={run.feature_requests?.length ?? 0}
           active={activeStage}
           onSelect={setActiveStage}
         />
-        <StagePanel title={stage.label} items={run[activeStage] ?? []} />
+        <StagePanel title={stage.label} items={run[activeStage] ?? []} existing={existingFor(activeStage)} />
       </div>
     </div>
   )

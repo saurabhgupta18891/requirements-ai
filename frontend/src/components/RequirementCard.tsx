@@ -22,15 +22,15 @@ export default function RequirementCard({ req }: { req: Requirement }) {
         )}
       </div>
       <h3 className="font-medium text-sm text-ink leading-snug">{req.title}</h3>
-      <p className="text-sm text-muted leading-relaxed">{req.description}</p>
+      <p className="text-sm text-slate-600 leading-relaxed">{req.description}</p>
       {req.acceptance_criteria && (
-        <div className="text-xs border-t border-border pt-2 mt-1 text-muted">
+        <div className="text-xs border-t border-border pt-2 mt-1 text-slate-600">
           <span className="font-medium text-ink">AC: </span>
           {req.acceptance_criteria}
         </div>
       )}
       {req.rationale && (
-        <div className="text-xs text-muted">
+        <div className="text-xs text-slate-600">
           <span className="font-medium text-ink">Why: </span>
           {req.rationale}
         </div>

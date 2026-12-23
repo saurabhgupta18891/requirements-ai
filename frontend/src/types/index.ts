@@ -25,6 +25,30 @@ export interface Requirement {
 
 export type StageKey = 'user_stories' | 'tasks' | 'acceptance_criteria'
 
+/** A generated item that dedup matched to an existing requirement and dropped from the stage output. */
+export interface ExistingMatch {
+  level: RequirementLevel
+  generated_id: string
+  generated_title: string
+  generated_description: string
+  existing_id: string
+  existing_title?: string | null
+  /** Cosine similarity, 0–1. */
+  similarity: number
+}
+
+export type ExistingMatchKey = 'user_stories_existing' | 'tasks_existing' | 'acceptance_criteria_existing'
+
+/** Dedup matches per stage; a stage is absent when nothing matched. */
+export type ExistingMatches = Partial<Record<ExistingMatchKey, ExistingMatch[]>>
+
+/** Which existing-matches list belongs to which stage. */
+export const EXISTING_KEY_BY_STAGE: Record<StageKey, ExistingMatchKey> = {
+  user_stories: 'user_stories_existing',
+  tasks: 'tasks_existing',
+  acceptance_criteria: 'acceptance_criteria_existing',
+}
+
 /** Row returned by GET /runs (no payloads). */
 export interface RunSummary {
   thread_id: string
@@ -44,4 +68,6 @@ export interface RunDetail extends RunSummary {
   user_stories: Requirement[]
   tasks: Requirement[]
   acceptance_criteria: Requirement[]
+  /** Absent on runs saved before dedup matches were persisted. */
+  existing_matches?: ExistingMatches
 }

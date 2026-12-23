@@ -8,12 +8,14 @@ export const STAGES: Array<{ key: StageKey; label: string }> = [
 
 interface Props {
   counts: Record<StageKey, number>
+  /** Duplicates dropped per stage; omitted/0 shows nothing. */
+  existingCounts?: Partial<Record<StageKey, number>>
   featureRequestCount: number
   active: StageKey
   onSelect: (stage: StageKey) => void
 }
 
-export default function PipelineSidebar({ counts, featureRequestCount, active, onSelect }: Props) {
+export default function PipelineSidebar({ counts, existingCounts = {}, featureRequestCount, active, onSelect }: Props) {
   return (
     <nav aria-label="Pipeline stages" className="w-48 shrink-0 space-y-1">
       <h2 className="text-xs font-medium text-muted uppercase tracking-wide mb-2">Pipeline</h2>
@@ -34,7 +36,17 @@ export default function PipelineSidebar({ counts, featureRequestCount, active, o
             }`}
           >
             <span>{stage.label}</span>
-            <span className="font-mono text-xs opacity-70">{counts[stage.key] || '—'}</span>
+            <span className="flex items-center gap-2">
+              {!!existingCounts[stage.key] && (
+                <span
+                  title="Generated items that matched existing requirements"
+                  className="font-mono text-[11px] text-existing"
+                >
+                  +{existingCounts[stage.key]} existing
+                </span>
+              )}
+              <span className="font-mono text-xs opacity-70">{counts[stage.key] || '—'}</span>
+            </span>
           </button>
         )
       })}

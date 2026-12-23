@@ -138,6 +138,8 @@ backend/tests/
 #### API layer
 - [x] `utils/api.ts` — `startRun()`, `getRun()`, `listRuns()`, `getConfig()`, plus `buildStartRunPayload()`
 - [x] `hooks/useRun.ts` (polls while status is `running`/`pending`), `hooks/useRuns.ts`
+- [x] Dedup matches are saved with the run (`runs.existing_matches`, returned by `GET /runs/{id}`) and shown in the Pipeline view: a "Matched existing requirements" section per stage, plus "+N existing" in the sidebar
+- [x] Click-through verified in headless Chrome against the live backend and a real LLM (30/30 checks: validation, real run, tab switching, dashboard refresh, reload/deep-link, not-found, duplicate display)
 - Known gap: `POST /start` is synchronous, so stages appear when the run finishes, not incrementally. True "populate in real time" needs a background-run or streaming backend change.
 
 ### Tests
