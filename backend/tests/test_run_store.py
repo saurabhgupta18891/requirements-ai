@@ -40,7 +40,8 @@ def test_write_run_persists_existing_matches_as_json():
 
     sql, params = cur.execute.call_args.args
     assert "existing_matches" in sql
-    assert json.loads(params[-1]) == {"user_stories_existing": [MATCH]}
+    assert json.loads(params[-2]) == {"user_stories_existing": [MATCH]}
+    assert json.loads(params[-1]) == {}                       # nothing rejected
     assert params[8] == 1  # stories_count counts kept items only, not the dropped duplicates
 
 
@@ -48,23 +49,25 @@ def test_write_run_without_duplicates_stores_empty_object():
     conn, cur = _fake_conn()
     with patch.object(run_store, "_conn", return_value=conn):
         run_store.write_run("t-1", "completed", {"user_stories": []})
-    assert json.loads(cur.execute.call_args.args[1][-1]) == {}
+    assert json.loads(cur.execute.call_args.args[1][-2]) == {}
 
 
 def test_get_run_returns_existing_matches():
     row = ("t-1", None, "completed", "Acme", "gpt-4.1", [], [], [], [], 0, 0, 0, 10,
-           {"user_stories_existing": [MATCH]})
+           {"user_stories_existing": [MATCH]}, {"user_stories": [{"id": "US-009"}]})
     conn, _ = _fake_conn(fetchone=row)
     with patch.object(run_store, "_conn", return_value=conn):
         run = run_store.get_run("t-1")
     assert run["existing_matches"] == {"user_stories_existing": [MATCH]}
+    assert run["rejected_requirements"] == {"user_stories": [{"id": "US-009"}]}
 
 
 def test_get_run_defaults_existing_matches_for_old_rows():
-    row = ("t-1", None, "completed", "Acme", None, [], [], [], [], 0, 0, 0, None, None)
+    row = ("t-1", None, "completed", "Acme", None, [], [], [], [], 0, 0, 0, None, None, None)
     conn, _ = _fake_conn(fetchone=row)
     with patch.object(run_store, "_conn", return_value=conn):
-        assert run_store.get_run("t-1")["existing_matches"] == {}
+        run = run_store.get_run("t-1")
+    assert run["existing_matches"] == {} and run["rejected_requirements"] == {}
 
 
 def test_get_run_missing_returns_none():
@@ -78,3 +81,18 @@ def test_init_table_adds_the_column_for_existing_databases():
     with patch.object(run_store, "_conn", return_value=conn):
         run_store.init_table()
     assert "ADD COLUMN IF NOT EXISTS existing_matches" in cur.execute.call_args.args[0]
+
+
+def test_write_run_persists_rejected_requirements():
+    conn, cur = _fake_conn()
+    rejected = {"user_stories": [{"id": "US-002", "review_status": "rejected"}]}
+    with patch.object(run_store, "_conn", return_value=conn):
+        run_store.write_run("t-1", "interrupted", {"rejected_requirements": rejected})
+    assert json.loads(cur.execute.call_args.args[1][-1]) == rejected
+
+
+def test_resumed_run_adds_duration_instead_of_overwriting():
+    conn, cur = _fake_conn()
+    with patch.object(run_store, "_conn", return_value=conn):
+        run_store.write_run("t-1", "completed", {}, duration_ms=500)
+    assert "COALESCE(runs.duration_ms, 0) + COALESCE(EXCLUDED.duration_ms, 0)" in cur.execute.call_args.args[0]

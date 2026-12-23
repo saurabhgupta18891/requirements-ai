@@ -1,5 +1,6 @@
 """API tests — workflow and DB layers are mocked; no network, no database."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -22,6 +23,7 @@ def fake_workflow():
         "acceptance_criteria": [],
         "current_stage": "done",
     }
+    wf.get_state.return_value = SimpleNamespace(next=(), tasks=())  # finished, not paused
     return wf
 
 
@@ -115,10 +117,16 @@ def test_start_survives_persistence_failure(client):
     assert r.status_code == 200
 
 
-def test_start_reports_interrupted_when_not_done(client):
-    client.workflow.invoke.return_value = {"current_stage": "story_to_task"}
+def test_start_reports_interrupted_and_pending_items_when_paused_for_review(client):
+    payload = {"stage": "feature_to_story", "state_key": "user_stories", "items": [{"id": "US-001"}]}
+    client.workflow.invoke.return_value = {"current_stage": "story_to_task", "__interrupt__": ["x"]}
+    client.workflow.get_state.return_value = SimpleNamespace(
+        next=("review_feature_to_story",), tasks=[SimpleNamespace(interrupts=[SimpleNamespace(value=payload)])])
     r = client.post("/start", json={"feature_requests": [{"title": "A", "description": "a"}]})
-    assert r.json()["status"] == "interrupted"
+    body = r.json()
+    assert body["status"] == "interrupted"
+    assert body["pending_review"] == payload
+    assert "__interrupt__" not in body["result"]               # langgraph internals are not leaked
 
 
 def test_start_requires_feature_requests(client):
@@ -131,23 +139,12 @@ def test_start_rejects_malformed_feature_request(client):
         client.post("/start", json={"feature_requests": [{"title": "only title"}]})
 
 
-def test_resume_passes_decisions_to_workflow(client):
-    r = client.post(
-        "/resume",
-        json={"thread_id": "t-1", "decisions": [{"id": "US-001", "decision": "approved"}]},
-    )
-    assert r.status_code == 200
-    assert r.json()["thread_id"] == "t-1"
-    config = client.workflow.invoke.call_args.kwargs["config"]
-    assert config["configurable"]["thread_id"] == "t-1"
-
-
 def test_runs_list_and_detail(client):
     with patch.object(app_module, "list_runs", return_value=[{"thread_id": "t-1"}]) as lr:
         assert client.get("/runs?limit=5").json() == [{"thread_id": "t-1"}]
         lr.assert_called_once_with(limit=5)
     with patch.object(app_module, "get_run", return_value={"thread_id": "t-1"}):
-        assert client.get("/runs/t-1").json() == {"thread_id": "t-1"}
+        assert client.get("/runs/t-1").json() == {"thread_id": "t-1", "pending_review": None}
     with patch.object(app_module, "get_run", return_value=None):
         assert client.get("/runs/missing").status_code == 404
 

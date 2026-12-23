@@ -10,8 +10,8 @@ Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Statu
 |-------|-------|----------|--------|
 | 1 | Backend foundation | Week 1–2 | 🟢 Done — verified with real LLM + Postgres (2026-12-23) |
 | 2 | Quality layer | Week 3–4 | 🟢 Done — verified with real LLM, embeddings and pgvector (2026-12-23); see notes in Phase 2 |
-| 3 | Frontend core | Week 5–6 | 🟢 Code + tests done; API contract checked against the live backend, UI not yet clicked through in a browser |
-| 4 | HITL review | Week 7 | 🟡 Placeholder only (`review_node` does not interrupt) |
+| 3 | Frontend core | Week 5–6 | 🟢 Done — UI clicked through in a browser against the live stack (2026-12-23) |
+| 4 | HITL review | Week 7 | 🟢 Done — verified end-to-end in a browser against real LLM + Postgres (2026-12-23); see notes in Phase 4 |
 | 5 | Impact Analysis | Week 8–9 | ⬜ Not started |
 | 6 | Auth + Export + Billing | Week 10 | ⬜ Not started |
 
@@ -169,17 +169,25 @@ npm run test
 ### What to build
 
 #### Backend
-- [ ] `agents/review.py` — LangGraph `interrupt()` node, collects and applies decisions (today: placeholder `review_node` inside `workflow.py` that only logs)
-- [x] Review node routed in `workflow.py` after each stage when `hitl_enabled` (routing only; no pause yet)
-- [ ] `POST /resume` applies decisions via `Command(resume=...)` (endpoint exists, decision handling not implemented)
-- [ ] `review_records` table write on each decision
+- [x] `agents/review.py` — per-stage `review_{sid}` node calls `interrupt()`, validates and applies decisions (approve / reject / edit)
+- [x] Review nodes routed in `workflow.py` after each stage's post-generation chain; skipped when `hitl_enabled` is false
+- [x] `POST /resume` validates decisions against the pending items (409 if not waiting, 422 if invalid) and resumes via `Command(resume=...)`
+- [x] `review_records` table (`tools/review_store.py`) written on every explicit decision; `GET /runs/{id}/reviews` reads it
+- [x] `runs.rejected_requirements` persisted; `duration_ms` accumulates across resumes
 
 #### Frontend
-- [ ] `ReviewModal.tsx` — full edit form, approve/reject/edit with comment
-- [ ] Review controls on `RequirementCard` — inline approve + "Review →" button
-- [ ] Bulk actions toolbar — select all, bulk approve, bulk reject
-- [ ] `hooks/useReview.ts` — accumulate decisions, submit on "Submit review"
-- [ ] `utils/api.ts` — `resumeRun(runId, decisions)` call
+- [x] `ReviewModal.tsx` — edit form, approve/reject/edit; a comment is required on reject
+- [x] Review controls on `RequirementCard` — checkbox, inline Approve, "Review →", Undo
+- [x] `ReviewToolbar.tsx` — select all, approve selected, reject selected (with reason), "N of M decided", Submit review
+- [x] `hooks/useReview.ts` — pure reducer accumulating decisions; `useSubmitReview` posts them
+- [x] `utils/api.ts` — `resumeRun(threadId, decisions, modelAlias?)`
+- [x] "Human review after each stage" option on New Run; "awaiting review" status; "needs review" marker in the sidebar; "Rejected in review" section
+
+#### Design decisions
+- Reject requires a reason. Edit means "approved with changes". Undecided items default to approved.
+- Rejected items are held in `rejected_requirements[<stage key>]` and are not passed to the next stage.
+- A review pauses after each stage, so a run can sit in `interrupted` for as long as needed; reloading the page resumes the same review (pending items come from the checkpoint).
+- An edited card keeps the approved (green) border plus an "edited" chip; amber is reserved for pending.
 
 ### Tests
 ```
@@ -192,7 +200,7 @@ frontend/tests/
 └── useReview.test.ts           # decision accumulation, submit payload shape
 ```
 
-**Phase 4 done when:** End-to-end HITL flow: start run → pause at stories → user reviews → resume → tasks generated.
+**Phase 4 done when:** End-to-end HITL flow: start run → pause at stories → user reviews → resume → tasks generated. ✅ Verified in a browser: 32/32 checks (pause per stage, approve/reject/edit/bulk, reload mid-review, audit rows, no console errors).
 
 ---
 

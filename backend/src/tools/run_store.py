@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS runs (
 -- Dedup matches ({"user_stories_existing": [...], "tasks_existing": [...], ...}) so the UI can
 -- show which generated items were dropped as duplicates of existing requirements.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
+-- Items a human rejected in review, keyed by stage output ({"user_stories": [...]}); held back from later stages.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS rejected_requirements JSONB NOT NULL DEFAULT '{}';
 """
 
 # State keys holding ExistingMatch lists, one per stage.
@@ -79,8 +81,9 @@ def write_run(
                 INSERT INTO runs (
                     thread_id, status, product_name, model_alias,
                     feature_requests, user_stories, tasks, acceptance_criteria,
-                    stories_count, tasks_count, ac_count, duration_ms, existing_matches
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    stories_count, tasks_count, ac_count, duration_ms, existing_matches,
+                    rejected_requirements
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (thread_id) DO UPDATE SET
                     status              = EXCLUDED.status,
                     product_name        = EXCLUDED.product_name,
@@ -88,10 +91,12 @@ def write_run(
                     tasks               = EXCLUDED.tasks,
                     acceptance_criteria = EXCLUDED.acceptance_criteria,
                     existing_matches    = EXCLUDED.existing_matches,
+                    rejected_requirements = EXCLUDED.rejected_requirements,
                     stories_count       = EXCLUDED.stories_count,
                     tasks_count         = EXCLUDED.tasks_count,
                     ac_count            = EXCLUDED.ac_count,
-                    duration_ms         = EXCLUDED.duration_ms
+                    -- a resumed run adds the time spent after review to the time before it
+                    duration_ms         = COALESCE(runs.duration_ms, 0) + COALESCE(EXCLUDED.duration_ms, 0)
                 """,
                 (
                     thread_id,
@@ -107,6 +112,7 @@ def write_run(
                     len(acceptance_criteria),
                     duration_ms,
                     json.dumps(extract_existing_matches(result)),
+                    json.dumps(result.get("rejected_requirements") or {}),
                 ),
             )
         conn.commit()
@@ -156,7 +162,8 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
                 """
                 SELECT thread_id, created_at, status, product_name, model_alias,
                        feature_requests, user_stories, tasks, acceptance_criteria,
-                       stories_count, tasks_count, ac_count, duration_ms, existing_matches
+                       stories_count, tasks_count, ac_count, duration_ms, existing_matches,
+                       rejected_requirements
                 FROM runs WHERE thread_id = %s
                 """,
                 (thread_id,),
@@ -179,4 +186,5 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
         "ac_count": row[11],
         "duration_ms": row[12],
         "existing_matches": row[13] or {},
+        "rejected_requirements": row[14] or {},
     }

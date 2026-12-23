@@ -15,6 +15,7 @@ from logging_config import setup_logging
 from tools.models import ProductContext, Requirement, WorkflowState
 from tools.session_store import init_tables, write_session, get_last_session
 from tools.run_store import init_table as init_runs_table, write_run, list_runs, get_run
+from tools.review_store import init_table as init_review_table, list_review_records
 
 setup_logging(level=settings.log_level if not settings.debug else "DEBUG")
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
     logger.info("Starting RequirementsAI API...")
     init_tables()
     init_runs_table()
+    init_review_table()
     try:
         from tools.requirement_dedup import init_table as init_embeddings_table
         init_embeddings_table()
@@ -100,21 +102,58 @@ class StartResponse(BaseModel):
     status: str
     current_stage: Optional[str] = None
     result: Optional[Dict[str, Any]] = None
+    # Set while the run is paused for human review: {"stage", "state_key", "items": [...]}
+    pending_review: Optional[Dict[str, Any]] = None
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
 
+def _to_jsonable(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    if isinstance(value, dict):
+        return {k: _to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_jsonable(v) for v in value]
+    return value
+
+
 def _serialize_state(state: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert Requirement objects to dicts for JSON serialization."""
-    out = {}
-    for key, value in state.items():
-        if isinstance(value, list):
-            out[key] = [v.model_dump() if hasattr(v, "model_dump") else v for v in value]
-        elif hasattr(value, "model_dump"):
-            out[key] = value.model_dump()
-        else:
-            out[key] = value
-    return out
+    """Convert Requirement/ExistingMatch objects (also nested in dicts) to plain JSON data."""
+    return {k: _to_jsonable(v) for k, v in state.items() if not k.startswith("__")}
+
+
+def _pending_review(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The review payload the graph is paused on, or None when the run is not waiting."""
+    snapshot = _workflow_app.get_state(config)
+    if not snapshot.next:
+        return None
+    for task in snapshot.tasks:
+        for intr in task.interrupts:
+            return intr.value
+    return None
+
+
+def _run_status(config: Dict[str, Any]) -> str:
+    return "interrupted" if _workflow_app.get_state(config).next else "completed"
+
+
+def _persist_run(
+    thread_id: str, status: str, serialized: Dict[str, Any], model_alias: Optional[str], duration_ms: int,
+    fallback_product_name: Optional[str] = None,
+) -> None:
+    ctx = serialized.get("product_context") or {}
+    try:
+        write_run(
+            thread_id=thread_id,
+            status=status,
+            result=serialized,
+            product_name=ctx.get("product_name") or fallback_product_name,
+            model_alias=model_alias,
+            duration_ms=duration_ms,
+        )
+    except Exception:
+        logger.exception("run_store | failed to persist run %s", thread_id)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -161,46 +200,57 @@ def start(req: StartRequest):
     result = _workflow_app.invoke(initial_state, config=config)
     duration_ms = int((time.perf_counter() - t0) * 1000)
 
-    status = "completed" if result.get("current_stage") == "done" else "interrupted"
+    status = _run_status(config)
     serialized = _serialize_state(result)
-    product_name = req.product_context.get("product_name") if req.product_context else None
-
-    try:
-        write_run(
-            thread_id=thread_id,
-            status=status,
-            result=serialized,
-            product_name=product_name,
-            model_alias=req.model_alias or settings.llm_default_model,
-            duration_ms=duration_ms,
-        )
-    except Exception:
-        logger.exception("run_store | failed to persist run %s", thread_id)
+    pending = _pending_review(config) if status == "interrupted" else None
+    _persist_run(
+        thread_id, status, serialized, req.model_alias or settings.llm_default_model, duration_ms,
+        fallback_product_name=(req.product_context or {}).get("product_name"),
+    )
 
     return StartResponse(
         thread_id=thread_id,
         status=status,
         current_stage=result.get("current_stage"),
         result=serialized,
+        pending_review=pending,
     )
 
 
 @app.post("/resume", response_model=StartResponse)
 def resume(req: ResumeRequest):
-    """Resume a paused (HITL) run."""
-    config = {"configurable": {"thread_id": req.thread_id}}
+    """Resume a run paused for human review, applying the reviewer's decisions."""
     from langgraph.types import Command
+    from agents.review import ReviewError, parse_decisions, validate_decisions
 
+    config = {"configurable": {"thread_id": req.thread_id}}
+    pending = _pending_review(config)
+    if pending is None:
+        raise HTTPException(status_code=409, detail="Run is not waiting for review")
+
+    try:  # reject bad input before the graph moves, so the run stays resumable
+        validate_decisions([i["id"] for i in pending["items"]], parse_decisions(req.decisions))
+    except ReviewError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    t0 = time.perf_counter()
     result = _workflow_app.invoke(
         Command(resume={"decisions": req.decisions, "model_alias": req.model_alias}),
         config=config,
     )
+    duration_ms = int((time.perf_counter() - t0) * 1000)
+
+    status = _run_status(config)
+    serialized = _serialize_state(result)
+    next_pending = _pending_review(config) if status == "interrupted" else None
+    _persist_run(req.thread_id, status, serialized, serialized.get("model_alias"), duration_ms)
 
     return StartResponse(
         thread_id=req.thread_id,
-        status="completed" if result.get("current_stage") == "done" else "interrupted",
+        status=status,
         current_stage=result.get("current_stage"),
-        result=_serialize_state(result),
+        result=serialized,
+        pending_review=next_pending,
     )
 
 
@@ -230,7 +280,19 @@ def get_run_detail(thread_id: str):
     run = get_run(thread_id)
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
+    run["pending_review"] = None
+    if run.get("status") == "interrupted":
+        try:
+            run["pending_review"] = _pending_review({"configurable": {"thread_id": thread_id}})
+        except Exception:
+            logger.exception("could not read pending review for %s", thread_id)
     return run
+
+
+@app.get("/runs/{thread_id}/reviews")
+def get_run_reviews(thread_id: str):
+    """Audit trail of review decisions for a run."""
+    return list_review_records(thread_id)
 
 
 @app.get("/config")

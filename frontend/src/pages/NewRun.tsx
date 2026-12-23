@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { buildStartRunPayload, getConfig, startRun } from '../utils/api'
+import { buildStartRunPayload, describeError, getConfig, startRun } from '../utils/api'
 import ProductContextForm, {
   EMPTY_PRODUCT_CONTEXT,
   validateProductContext,
@@ -17,6 +17,7 @@ export default function NewRun() {
   const [context, setContext] = useState<ProductContextValues>(EMPTY_PRODUCT_CONTEXT)
   const [featureText, setFeatureText] = useState('')
   const [modelAlias, setModelAlias] = useState('')
+  const [hitl, setHitl] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
 
   // Backend may not be running yet — the model list is optional.
@@ -37,7 +38,7 @@ export default function NewRun() {
     if (validateProductContext(context).length > 0 || countFeatureRequests(featureText) === 0) return
 
     mutation.mutate(
-      buildStartRunPayload({ ...context, feature_requests_text: featureText, model_alias: modelAlias })
+      buildStartRunPayload({ ...context, feature_requests_text: featureText, model_alias: modelAlias, hitl_enabled: hitl })
     )
   }
 
@@ -49,27 +50,36 @@ export default function NewRun() {
         <ProductContextForm values={context} onChange={setContext} showErrors={showErrors} />
         <FeatureRequestInput value={featureText} onChange={setFeatureText} showErrors={showErrors} />
 
-        {models.length > 0 && (
-          <section className="bg-white border border-border rounded-lg p-5">
-            <h2 className="font-medium text-sm text-ink mb-3">Options</h2>
-            <label htmlFor="model_alias" className="block text-xs text-muted mb-1">Model</label>
-            <select
-              id="model_alias"
-              className="border border-border rounded-md px-3 py-2 text-sm text-ink bg-base focus:outline-none focus:border-cobalt"
-              value={modelAlias}
-              onChange={e => setModelAlias(e.target.value)}
-            >
-              <option value="">Default</option>
-              {models.map(m => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-          </section>
-        )}
+        <section className="bg-white border border-border rounded-lg p-5 space-y-4">
+          <h2 className="font-medium text-sm text-ink">Options</h2>
+          {models.length > 0 && (
+            <div>
+              <label htmlFor="model_alias" className="block text-xs text-muted mb-1">Model</label>
+              <select
+                id="model_alias"
+                className="border border-border rounded-md px-3 py-2 text-sm text-ink bg-base focus:outline-none focus:border-cobalt"
+                value={modelAlias}
+                onChange={e => setModelAlias(e.target.value)}
+              >
+                <option value="">Default</option>
+                {models.map(m => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input type="checkbox" className="mt-0.5" checked={hitl} onChange={e => setHitl(e.target.checked)} />
+            <span>
+              Human review after each stage
+              <span className="block text-xs text-muted">Pause so you can approve, edit or reject items before the next stage is generated.</span>
+            </span>
+          </label>
+        </section>
 
         {mutation.isError && (
           <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-md px-4 py-3">
-            {mutation.error instanceof Error ? mutation.error.message : 'Request failed'}
+            {describeError(mutation.error)}
           </div>
         )}
 

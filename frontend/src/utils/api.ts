@@ -1,4 +1,4 @@
-import type { RunDetail, RunSummary } from '../types'
+import type { PendingReview, ReviewDecision, RunDetail, RunSummary } from '../types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8017'
 
@@ -31,6 +31,8 @@ export interface StartRunResponse {
   status: 'completed' | 'interrupted'
   current_stage?: string
   result?: Record<string, unknown>
+  /** Set when status is 'interrupted': the items awaiting review. */
+  pending_review?: PendingReview | null
 }
 
 export interface Config {
@@ -47,6 +49,8 @@ export interface StartRunFormValues {
   /** One feature request per line. */
   feature_requests_text: string
   model_alias?: string
+  /** Pause for human review after each stage. */
+  hitl_enabled?: boolean
 }
 
 /** Build the POST /start payload from the New Run form values. */
@@ -71,6 +75,7 @@ export function buildStartRunPayload(form: StartRunFormValues): StartRunPayload 
       primary_users: form.primary_users || undefined,
     },
     model_alias: form.model_alias || undefined,
+    hitl_enabled: form.hitl_enabled ? true : undefined,
   }
 }
 
@@ -83,3 +88,22 @@ export const listRuns = (limit = 50) => request<RunSummary[]>(`/runs?limit=${lim
 
 export const getRun = (threadId: string) =>
   request<RunDetail>(`/runs/${encodeURIComponent(threadId)}`)
+
+/** Submit review decisions for a paused run; the backend continues to the next stage. */
+export const resumeRun = (threadId: string, decisions: ReviewDecision[], modelAlias?: string) =>
+  request<StartRunResponse>('/resume', {
+    method: 'POST',
+    body: JSON.stringify({ thread_id: threadId, decisions, model_alias: modelAlias }),
+  })
+
+/** Readable message from an API error (unwraps FastAPI's {"detail": "..."} body). */
+export function describeError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  try {
+    const detail = (JSON.parse(raw) as { detail?: unknown }).detail
+    if (typeof detail === 'string') return detail
+  } catch {
+    /* not JSON */
+  }
+  return raw || 'Request failed'
+}

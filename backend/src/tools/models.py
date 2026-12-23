@@ -51,6 +51,10 @@ class Requirement(BaseModel):
     is_existing: bool = False
     is_moved: bool = False
 
+    # Human review (HITL): set by the review node; None until a reviewer has decided
+    review_status: Optional[Literal["approved", "rejected"]] = None
+    review_comment: Optional[str] = None
+
     @field_validator("priority", mode="before")
     @classmethod
     def _normalize_priority(cls, v: Any) -> Any:

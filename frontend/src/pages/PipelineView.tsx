@@ -1,13 +1,84 @@
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useRun, isInProgress } from '../hooks/useRun'
+import { useReview, useSubmitReview } from '../hooks/useReview'
 import PipelineSidebar, { STAGES } from '../components/PipelineSidebar'
 import StagePanel from '../components/StagePanel'
-import { EXISTING_KEY_BY_STAGE, type StageKey } from '../types'
+import ReviewModal from '../components/ReviewModal'
+import ReviewToolbar from '../components/ReviewToolbar'
+import type { ReviewControls } from '../components/RequirementCard'
+import { describeError } from '../utils/api'
+import { runStatusLabel } from '../utils/status'
+import { EXISTING_KEY_BY_STAGE, type ExistingMatch, type PendingReview, type Requirement, type StageKey } from '../types'
+
+interface ReviewableStageProps {
+  threadId: string
+  title: string
+  pending: PendingReview
+  existing: ExistingMatch[]
+  rejected: Requirement[]
+}
+
+/** The stage that is paused for review: cards with approve / review controls plus the submit toolbar. */
+function ReviewableStage({ threadId, title, pending, existing, rejected }: ReviewableStageProps) {
+  const review = useReview(pending.items)
+  const submit = useSubmitReview(threadId)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const openItem = pending.items.find(i => i.id === openId)
+
+  const getReview = (req: Requirement): ReviewControls => ({
+    decision: review.byId[req.id],
+    selected: review.selected.includes(req.id),
+    onToggleSelect: () => review.toggleSelect(req.id),
+    onApprove: () => review.approve(req.id),
+    onOpen: () => setOpenId(req.id),
+    onUndo: () => review.clear(req.id),
+  })
+
+  return (
+    <div className="flex-1 min-w-0">
+      <div role="status" className="bg-amber-50 border border-amber-200 text-pending text-sm rounded-md px-4 py-3 mb-4">
+        <span className="font-medium">Review required:</span> check the {pending.items.length} generated {title.toLowerCase()} below.
+        Approved and edited items move on to the next stage; rejected items are held back.
+      </div>
+
+      <ReviewToolbar
+        total={pending.items.length}
+        decidedCount={review.decidedCount}
+        selectedCount={review.selected.length}
+        allSelected={review.allSelected}
+        submitting={submit.isPending}
+        error={submit.isError ? describeError(submit.error) : null}
+        onSelectAll={review.selectAll}
+        onClearSelection={review.clearSelection}
+        onBulkApprove={review.bulkApprove}
+        onBulkReject={review.bulkReject}
+        onSubmit={() => submit.mutate(review.decisions)}
+      />
+
+      <StagePanel title={title} items={pending.items} existing={existing} rejected={rejected} getReview={getReview} />
+
+      {openItem && (
+        <ReviewModal
+          key={openItem.id}
+          item={openItem}
+          initial={review.byId[openItem.id]}
+          onClose={() => setOpenId(null)}
+          onSubmit={decision => {
+            if (decision.action === 'approve') review.approve(decision.id)
+            else if (decision.action === 'reject') review.reject(decision.id, decision.reason ?? '')
+            else review.edit(decision.id, decision.edits ?? {}, decision.reason)
+            setOpenId(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
 
 export default function PipelineView() {
   const { threadId } = useParams<{ threadId: string }>()
-  const [activeStage, setActiveStage] = useState<StageKey>('user_stories')
+  const [selectedStage, setSelectedStage] = useState<StageKey | null>(null)
   const { data: run, isLoading, isError } = useRun(threadId)
 
   if (isLoading) {
@@ -25,18 +96,25 @@ export default function PipelineView() {
     )
   }
 
+  const pending = run.status === 'interrupted' ? run.pending_review ?? null : null
+  const pendingStage = pending?.state_key
+  // Land on the stage that needs review; the user can still browse other stages.
+  const activeStage: StageKey = selectedStage ?? pendingStage ?? 'user_stories'
+
   const counts: Record<StageKey, number> = {
     user_stories: run.user_stories?.length ?? 0,
     tasks: run.tasks?.length ?? 0,
     acceptance_criteria: run.acceptance_criteria?.length ?? 0,
   }
   const existingFor = (key: StageKey) => run.existing_matches?.[EXISTING_KEY_BY_STAGE[key]] ?? []
+  const rejectedFor = (key: StageKey) => run.rejected_requirements?.[key] ?? []
   const existingCounts: Record<StageKey, number> = {
     user_stories: existingFor('user_stories').length,
     tasks: existingFor('tasks').length,
     acceptance_criteria: existingFor('acceptance_criteria').length,
   }
   const stage = STAGES.find(s => s.key === activeStage) ?? STAGES[0]
+  const reviewingThisStage = !!pending && pending.state_key === activeStage
 
   return (
     <div>
@@ -53,7 +131,7 @@ export default function PipelineView() {
               : 'bg-amber-100 text-amber-700'
           }`}
         >
-          {isInProgress(run.status) ? `${run.status}…` : run.status}
+          {isInProgress(run.status) ? `${run.status}…` : runStatusLabel(run.status)}
         </span>
       </div>
 
@@ -61,11 +139,28 @@ export default function PipelineView() {
         <PipelineSidebar
           counts={counts}
           existingCounts={existingCounts}
+          pendingStage={pendingStage}
           featureRequestCount={run.feature_requests?.length ?? 0}
           active={activeStage}
-          onSelect={setActiveStage}
+          onSelect={setSelectedStage}
         />
-        <StagePanel title={stage.label} items={run[activeStage] ?? []} existing={existingFor(activeStage)} />
+        {reviewingThisStage && pending ? (
+          <ReviewableStage
+            key={`${threadId}-${pending.stage}`}
+            threadId={run.thread_id}
+            title={stage.label}
+            pending={pending}
+            existing={existingFor(activeStage)}
+            rejected={rejectedFor(activeStage)}
+          />
+        ) : (
+          <StagePanel
+            title={stage.label}
+            items={run[activeStage] ?? []}
+            existing={existingFor(activeStage)}
+            rejected={rejectedFor(activeStage)}
+          />
+        )}
       </div>
     </div>
   )

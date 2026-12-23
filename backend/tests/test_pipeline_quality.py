@@ -160,9 +160,3 @@ def test_dedup_can_be_disabled_per_run():
         candidates=lambda *a, **k: [rd.Candidate(requirement_id="EX", title="t", description="d", similarity=1.0)],
     )
     assert len(out["user_stories"]) == 2
-
-
-def test_hitl_flag_routes_through_review_placeholder_and_still_completes():
-    out = run_pipeline(ScriptedLLM(), {"hitl_enabled": True})
-    assert out["current_stage"] == "done"
-    assert len(out["acceptance_criteria"]) == 2

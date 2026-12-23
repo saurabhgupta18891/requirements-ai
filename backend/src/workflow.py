@@ -5,7 +5,7 @@ an entry to workflow_config.yml. No changes to this file are needed.
 
 Each stage is followed by an optional post-generation chain, in this fixed order:
 
-    <stage> → dedup → validate ⇄ regenerate → promotion gate → review → next stage
+    <stage> → dedup → validate ⇄ regenerate → promotion gate → review (pauses) → next stage
 
 Which links exist is decided by the stage's config (see workflow_config.yml); the
 per-run flags `dedup_enabled`, `guidelines_enabled` and `hitl_enabled` can skip them.
@@ -54,7 +54,7 @@ def _post_chain(stage: Dict[str, Any]) -> List[str]:
     if "promotion_gate" in post:
         chain.append(f"promotion_{sid}")
     if "review" in post:
-        chain.append("review")
+        chain.append(f"review_{sid}")
     return chain
 
 
@@ -68,7 +68,7 @@ def _skipped(node: str, state: WorkflowState) -> bool:
         return not state.get("dedup_enabled")
     if node.startswith("validate_"):
         return not state.get("guidelines_enabled")
-    if node == "review":
+    if node.startswith("review_"):
         return not state.get("hitl_enabled")
     return False
 
@@ -94,13 +94,6 @@ def build_workflow() -> StateGraph:
     for stage in stages:
         workflow.add_node(stage["id"], _load_function(stage["module"], stage["function"]))
 
-    # HITL review is still a placeholder (Phase 4): it routes but does not pause.
-    def review_node(state: WorkflowState) -> WorkflowState:
-        logger.info("review_node: stage=%s (HITL placeholder)", state.get("current_stage"))
-        return state
-
-    workflow.add_node("review", review_node)
-    edge_map["review"] = "review"
     edge_map["done"] = END
     edge_map[END] = END
 
@@ -121,10 +114,8 @@ def build_workflow() -> StateGraph:
         def _bind(fn: Callable, stage_cfg: Dict[str, Any]) -> Callable:
             return lambda state: fn(state, stage_cfg)
 
-        # Register chain nodes (review is shared and already registered).
+        # Register chain nodes.
         for node in chain:
-            if node == "review":
-                continue
             if node.startswith("dedup_"):
                 workflow.add_node(node, _bind(_special_fn(cfg, "resolve_duplicates"), stage))
             elif node.startswith("validate_"):
@@ -133,6 +124,8 @@ def build_workflow() -> StateGraph:
                 edge_map[f"regenerate_{sid}"] = f"regenerate_{sid}"
             elif node.startswith("promotion_"):
                 workflow.add_node(node, _bind(_special_fn(cfg, "promotion_gate"), stage))
+            elif node.startswith("review_"):
+                workflow.add_node(node, _bind(_special_fn(cfg, "review"), stage))
             edge_map[node] = node
 
         def _make_route(chain_: List[str], start: int, nid: str):
@@ -147,8 +140,6 @@ def build_workflow() -> StateGraph:
         workflow.add_conditional_edges(sid, gen_route, edge_map)
 
         for idx, node in enumerate(chain):
-            if node == "review":
-                continue  # review has its own routing below
             after = _make_route(chain, idx + 1, next_id)
 
             if node.startswith("validate_"):
@@ -170,11 +161,6 @@ def build_workflow() -> StateGraph:
                 after.__name__ = f"route_after_{node}"
                 workflow.add_conditional_edges(node, after, edge_map)
 
-    # Review always goes to current_stage (the next stage set by the previous agent)
-    def route_from_review(state: WorkflowState):
-        return state.get("current_stage", "done")
-
-    workflow.add_conditional_edges("review", route_from_review, edge_map)
     return workflow
 
 

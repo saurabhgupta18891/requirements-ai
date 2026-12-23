@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useRuns } from '../hooks/useRuns'
 import EmptyState from '../components/EmptyState'
+import { runStatusLabel } from '../utils/status'
 
 export default function Dashboard() {
   const { data: runs, isLoading, isError, error } = useRuns()
@@ -48,7 +49,7 @@ export default function Dashboard() {
                         : 'bg-amber-100 text-amber-700'
                     }`}
                   >
-                    {run.status}
+                    {runStatusLabel(run.status)}
                   </span>
                   {run.created_at && (
                     <span className="text-xs text-muted">

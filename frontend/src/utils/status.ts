@@ -10,3 +10,8 @@ export function getReviewStatus(req: Pick<Requirement, 'is_existing' | 'review_s
   if (req.is_existing) return 'existing'
   return 'ai-generated'
 }
+
+/** Label for a run's overall status. */
+export function runStatusLabel(status: string): string {
+  return status === 'interrupted' ? 'awaiting review' : status
+}

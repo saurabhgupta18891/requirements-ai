@@ -1,5 +1,5 @@
 import type { ExistingMatch, Requirement } from '../types'
-import RequirementCard from './RequirementCard'
+import RequirementCard, { type ReviewControls } from './RequirementCard'
 import ExistingMatchCard from './ExistingMatchCard'
 import EmptyState from './EmptyState'
 
@@ -8,9 +8,13 @@ interface Props {
   items: Requirement[]
   /** Generated items dropped because they duplicate existing requirements. */
   existing?: ExistingMatch[]
+  /** Items a reviewer rejected; shown separately, never passed to the next stage. */
+  rejected?: Requirement[]
+  /** When set, each card gets approve / review controls. */
+  getReview?: (req: Requirement) => ReviewControls
 }
 
-export default function StagePanel({ title, items, existing = [] }: Props) {
+export default function StagePanel({ title, items, existing = [], rejected = [], getReview }: Props) {
   return (
     <section aria-label={title} className="flex-1 min-w-0">
       <div className="flex items-baseline justify-between mb-4">
@@ -18,18 +22,33 @@ export default function StagePanel({ title, items, existing = [] }: Props) {
         <span className="text-xs text-muted">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
       </div>
 
-      {items.length === 0 && existing.length === 0 ? (
+      {items.length === 0 && existing.length === 0 && rejected.length === 0 ? (
         <EmptyState message={`No ${title.toLowerCase()} generated`} />
       ) : (
         <div className="space-y-3">
           {items.map(req => (
-            <RequirementCard key={req.id} req={req} />
+            <RequirementCard key={req.id} req={req} review={getReview?.(req)} />
           ))}
-          {items.length === 0 && (
+          {items.length === 0 && existing.length > 0 && (
             <p className="text-sm text-muted py-2">
               Every generated item matched an existing requirement, so none were added.
             </p>
           )}
+          {items.length === 0 && existing.length === 0 && rejected.length > 0 && (
+            <p className="text-sm text-muted py-2">Every item was rejected in review, so nothing moves on to the next stage.</p>
+          )}
+        </div>
+      )}
+
+      {rejected.length > 0 && (
+        <div className="mt-8" data-testid="rejected-section">
+          <h3 className="font-display font-medium text-sm text-ink mb-1">Rejected in review ({rejected.length})</h3>
+          <p className="text-xs text-muted mb-3">Held back — these were not passed to the next stage.</p>
+          <div className="space-y-3">
+            {rejected.map(req => (
+              <RequirementCard key={req.id} req={req} />
+            ))}
+          </div>
         </div>
       )}
 

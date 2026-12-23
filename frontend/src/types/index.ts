@@ -19,8 +19,10 @@ export interface Requirement {
   module?: string
   is_existing: boolean
   is_moved: boolean
-  /** Set once HITL review (Phase 4) records a decision. */
-  review_status?: 'pending' | 'approved' | 'rejected'
+  /** Set once a reviewer has decided; absent before review. */
+  review_status?: 'pending' | 'approved' | 'rejected' | null
+  /** The reviewer's comment / rejection reason. */
+  review_comment?: string | null
 }
 
 export type StageKey = 'user_stories' | 'tasks' | 'acceptance_criteria'
@@ -70,4 +72,33 @@ export interface RunDetail extends RunSummary {
   acceptance_criteria: Requirement[]
   /** Absent on runs saved before dedup matches were persisted. */
   existing_matches?: ExistingMatches
+  /** Items a reviewer rejected, per stage; absent on runs without review. */
+  rejected_requirements?: Partial<Record<StageKey, Requirement[]>>
+  /** Set while the run is paused waiting for review. */
+  pending_review?: PendingReview | null
+}
+
+// ── Human review (HITL) ─────────────────────────────────────────────────────
+
+export type ReviewAction = 'approve' | 'reject' | 'edit'
+
+/** Fields a reviewer may change on an item. */
+export type EditableField =
+  | 'title' | 'description' | 'rationale' | 'priority' | 'acceptance_criteria' | 'service' | 'module'
+
+export interface ReviewDecision {
+  id: string
+  action: ReviewAction
+  /** Required when rejecting; optional comment otherwise. */
+  reason?: string
+  /** Only for action 'edit'. */
+  edits?: Partial<Pick<Requirement, EditableField>>
+}
+
+/** What a paused run is waiting on: the items of the stage that just finished generating. */
+export interface PendingReview {
+  stage: string
+  /** The run-result key holding the stage's items, e.g. 'user_stories'. */
+  state_key: StageKey
+  items: Requirement[]
 }
