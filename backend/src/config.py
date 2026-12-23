@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from pydantic_settings import BaseSettings
 from typing import Optional, List
 
@@ -9,6 +11,7 @@ class Settings(BaseSettings):
     db_name: str = "requirements_ai"
     db_user: str = "postgres"
     db_password: str = ""
+    db_sslmode: str = "prefer"  # use "require" for hosted databases such as Supabase
 
     # LLM
     litellm_base_url: Optional[str] = None
@@ -69,8 +72,8 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return (
-            f"postgresql://{self.db_user}:{self.db_password}"
-            f"@{self.db_host}:{self.db_port}/{self.db_name}"
+            f"postgresql://{quote(self.db_user, safe='')}:{quote(self.db_password, safe='')}"  # passwords may contain @ : / #
+            f"@{self.db_host}:{self.db_port}/{self.db_name}?sslmode={self.db_sslmode}"
         )
 
     @property

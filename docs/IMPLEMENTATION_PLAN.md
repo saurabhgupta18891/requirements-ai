@@ -15,8 +15,31 @@ Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Statu
 | 5 | Test case generation | Week 8 | 🟢 Done — verified with real LLM and in a browser (2026-12-23); see notes in Phase 5 |
 | 6 | Export + quality hardening | Week 9 | 🟢 Done — verified on a real run and in a browser (2026-12-23); export moved forward from the old Auth + Export + Billing phase |
 | 7 | Auth + Billing | Week 10 | 🟡 Code done and verified with locally generated keys and signed test webhooks; waiting on Clerk + Stripe accounts to verify against the real services |
-| 8 | Deployment + Launch | Week 11 | ⬜ Not started |
+| 8 | Deployment + Launch | Week 11 | 🟡 Everything that needs no external account is done (image, config, DB setup script, runbook, launch checklist); the rest needs your Clerk / Stripe / Railway / Supabase / Cloudflare accounts — see Phase 8 "Next steps" |
 | 9 | Impact Analysis | After launch | ⬜ Deferred until real users have approved the product (needs Neo4j + a second service) |
+
+---
+
+## Where we left off (resume here)
+
+**Last updated 2026-12-23.** Phases 1–7 are committed and pushed to `master` (Phase 7: `3246c5f`). Phase 8 (Deployment + Launch) is **half done**: everything that needs no external account is built and verified (see Phase 8 below); the rest is a numbered list of next steps that each need an account or a decision from you. Impact Analysis (Phase 9) is deliberately last: it is built only after real users have approved the product following deployment and the Product Hunt launch.
+
+**To continue, I need from you** (any one unblocks its step in the Phase 8 list):
+- [ ] A Clerk application — publishable key, issuer and JWKS URL
+- [ ] A Stripe account (test mode is enough to start) — two recurring prices ($29 Individual, $99 Team), secret key, and a webhook secret for the backend URL
+- [ ] Accounts for Supabase (database), Railway (backend), Cloudflare Pages (frontend), and an OpenAI key with a spend limit
+- [ ] Decisions: domain name, free-run limit, legal pages, support address (see `LAUNCH_CHECKLIST.md`)
+
+**First things to verify once the accounts exist (never exercised against the real services):** Clerk sign-in and token verification with Clerk's real keys; a real Stripe Checkout payment; a live webhook updating the plan; the customer portal; the free-limit upgrade path end to end.
+
+**Local state to know about:** the local backend (`:8017`) and frontend (`:5173`) run in local mode (no login, no limits). Test runs created by the verification harnesses have been deleted; the only runs left in the local database are the user's own (`d4a027bd…` and "taskflow saas"). Verification scripts live outside the repo in the Windows temp folder (`ui-harness`) and are not part of the project.
+
+**Known limits worth remembering:**
+- "Team" is a plan level only (unlimited runs); there are no shared team workspaces.
+- Jira CSV column names and issue-type mapping were built from the importer's documented format, not tested against a real Jira import.
+- Review pauses between stages only; nothing is checked after the last stage is approved.
+- Generated test cases are valid and cover every criterion; some steps can still be generic.
+- Runs cannot be deleted by users; there is no error-monitoring service and no database backup beyond what the host provides.
 
 ---
 
@@ -345,14 +368,28 @@ frontend/tests/
 
 **Goal**: The product is live for real users, then announced on Product Hunt. Impact Analysis (Phase 9) is built only after real users have approved the product.
 
-### What to build
-- [ ] Production config: all secrets from environment variables (Clerk, Stripe, OpenAI, database); `AUTH_ENABLED=true`; CORS restricted to the real frontend origin
-- [ ] Backend on Railway (hobby plan), PostgreSQL + pgvector on Supabase, frontend on Cloudflare Pages — see `docs/DEPLOYMENT_OPTIONS.md`
-- [ ] Dockerfile + start command for the backend; database initialised from `backend/init-db.sql`; corpus seeded
-- [ ] Stripe webhook endpoint registered against the production URL; Clerk production instance and allowed origins
-- [ ] Smoke test on production: sign up → free run → hit the free limit → upgrade → export
-- [ ] Error monitoring and a spend cap on the LLM key
-- [ ] Product Hunt launch: listing, screenshots, short demo
+The runbook is [`DEPLOYMENT.md`](DEPLOYMENT.md) (order of operations, every environment variable, step-by-step per service, smoke test) and the go/no-go list is [`LAUNCH_CHECKLIST.md`](LAUNCH_CHECKLIST.md).
+
+### Done without any external account
+- [x] `backend/Dockerfile` + `.dockerignore` + `requirements-prod.txt` (runtime dependencies only), non-root user, health check, `$PORT`-aware start command, stdout-only logging (`LOG_TO_FILE=false`); `backend/railway.json` for Railway
+- [x] Image built and run for real against a database: healthy, serves `/`, `/config`, `/runs`; `PORT` override works; with `AUTH_ENABLED=true` and no Clerk settings it refuses to start (exit code 3); with Clerk settings the data routes return 401. The whole backend suite (315 tests) passes inside the production image with no database, which also proves `requirements-prod.txt` is complete
+- [x] Production configuration: `DB_SSLMODE` (hosted databases), database passwords with special characters, configurable `CORS_ORIGINS`, and a startup warning for every risky setting left at its development value (`config | …` lines in the log)
+- [x] `backend/scripts/setup_db.py` (`make db-setup`, `make db-check`): enables pgvector, creates all tables and the LangGraph checkpoint tables, verifies, optional `--seed`. Idempotent; proven on an empty database
+- [x] Frontend hosting files: `frontend/public/_redirects` (single-page-app fallback), `_headers` (security headers, long cache for hashed assets); `frontend/.env.example`
+- [x] Runbook and launch checklist written
+- [x] Fixed on the way: file logging crashed the container (read-only `/logs`); tests were silently depending on a local database
+
+### Next steps — each needs an account or a decision from you
+1. [ ] **Supabase**: create the project, copy the Session-pooler connection, run `setup_db.py --seed` against it (`DEPLOYMENT.md` §4)
+2. [ ] **Clerk**: development instance first — publishable key, issuer, JWKS URL (`DEPLOYMENT.md` §6); production instance + DNS once the domain exists
+3. [ ] **Railway**: deploy `backend/`, set the variables, confirm a clean startup log (no `config |` warnings) and `401` on `/runs` (`DEPLOYMENT.md` §5)
+4. [ ] **Cloudflare Pages**: deploy `frontend/` with `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_API_URL`; confirm deep links work (`DEPLOYMENT.md` §7)
+5. [ ] **Stripe** (test mode): two prices, webhook to `/billing/webhook` with the three subscription events, customer portal (`DEPLOYMENT.md` §8)
+6. [ ] **Smoke test** on the real URLs with a new account, in test mode (`DEPLOYMENT.md` §9) — this is the first time Clerk sign-in, a Stripe payment and a live webhook run for real
+7. [ ] Fix whatever the smoke test finds; then repeat with **live keys** (Clerk production instance, Stripe live mode) and make one real payment, refund it
+8. [ ] Decisions and content for launch: free-run limit, legal pages (terms, privacy — requirement text goes to OpenAI), support address, uptime/error monitoring, Product Hunt listing, screenshots, demo video (`LAUNCH_CHECKLIST.md` §2–§5)
+9. [ ] Measure the cost of one typical run and the launch-day worst case (`LAUNCH_CHECKLIST.md` §2)
+10. [ ] Launch day and the one-week review (`LAUNCH_CHECKLIST.md` §6) — then decide whether real users want Phase 9
 
 **Phase 8 done when:** A stranger can sign up on the live URL, generate requirements, pay, and export.
 

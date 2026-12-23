@@ -43,6 +43,26 @@ def validate_auth_config() -> None:
         raise AuthConfigError(f"AUTH_ENABLED is true but {', '.join(missing)} is not set")
 
 
+def production_warnings() -> list:
+    """Settings that are legal but risky or incomplete for a public deployment (empty in local mode)."""
+    if not settings.auth_enabled:
+        return []
+    warnings = []
+    if settings.cors_origins_list == ["*"]:
+        warnings.append("CORS_ORIGINS is '*': set it to the real frontend origin")
+    if not settings.authorized_parties_list:
+        warnings.append("CLERK_AUTHORIZED_PARTIES is empty: tokens issued for other origins are accepted")
+    if not settings.litellm_master_key:
+        warnings.append("LITELLM_MASTER_KEY (the LLM API key) is not set: runs will fail")
+    if settings.db_sslmode in ("disable", "allow", "prefer"):
+        warnings.append(f"DB_SSLMODE is '{settings.db_sslmode}': use 'require' for a hosted database")
+    if not (settings.stripe_secret_key and settings.stripe_webhook_secret and settings.stripe_price_individual and settings.stripe_price_team):
+        warnings.append("Stripe is not fully configured: upgrades and the webhook will return errors")
+    if settings.frontend_url.startswith("http://localhost"):
+        warnings.append("FRONTEND_URL points at localhost: Stripe will send users back to the wrong place")
+    return warnings
+
+
 @lru_cache(maxsize=4)
 def _jwks_client(url: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(url, cache_keys=True)

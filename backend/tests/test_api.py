@@ -32,6 +32,7 @@ def fake_workflow():
 def client(fake_workflow):
     with patch.object(app_module, "init_tables"), \
          patch.object(app_module, "init_runs_table"), \
+         patch.object(app_module, "init_review_table"), \
          patch("tools.requirement_dedup.init_table"), \
          patch("workflow.build_app", return_value=fake_workflow), \
          patch.object(app_module, "write_run") as write_run:

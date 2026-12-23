@@ -33,6 +33,7 @@ def _conn():
         dbname=settings.db_name,
         user=settings.db_user,
         password=settings.db_password,
+        sslmode=settings.db_sslmode,
     )
 
 

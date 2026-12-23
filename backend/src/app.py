@@ -17,7 +17,7 @@ from tools.models import ProductContext, Requirement, WorkflowState
 from tools.session_store import init_tables, write_session, get_last_session
 from tools.run_store import init_table as init_runs_table, write_run, list_runs, get_run
 from tools import billing, usage
-from tools.auth import User, current_user, validate_auth_config
+from tools.auth import User, current_user, production_warnings, validate_auth_config
 from tools.export import ExportError, build_export, parse_stages
 from tools.review_store import init_table as init_review_table, list_review_records
 
@@ -32,6 +32,8 @@ async def lifespan(app: FastAPI):
     global _workflow_app
     logger.info("Starting RequirementsAI API...")
     validate_auth_config()  # refuses to start with auth on and no way to verify tokens
+    for warning in production_warnings():
+        logger.warning("config | %s", warning)
     init_tables()
     init_runs_table()
     init_review_table()

@@ -195,3 +195,30 @@ def test_auth_disabled_needs_no_clerk_settings(monkeypatch):
     monkeypatch.setattr(settings, "auth_enabled", False)
     monkeypatch.setattr(settings, "clerk_issuer", None)
     auth.validate_auth_config()
+
+
+# ── deployment warnings ──────────────────────────────────────────────────────
+
+def test_local_mode_has_no_production_warnings(monkeypatch):
+    monkeypatch.setattr(settings, "auth_enabled", False)
+    assert auth.production_warnings() == []
+
+
+def test_a_fully_configured_deployment_has_no_warnings(auth_on, monkeypatch):
+    for name, value in {"cors_origins": ORIGIN, "litellm_master_key": "sk-x", "db_sslmode": "require",
+                        "stripe_secret_key": "sk", "stripe_webhook_secret": "wh", "stripe_price_individual": "p1",
+                        "stripe_price_team": "p2", "frontend_url": "https://app.example.com"}.items():
+        monkeypatch.setattr(settings, name, value)
+    assert auth.production_warnings() == []
+
+
+def test_risky_settings_are_each_reported(auth_on, monkeypatch):
+    monkeypatch.setattr(settings, "cors_origins", "*")
+    monkeypatch.setattr(settings, "clerk_authorized_parties", "")
+    monkeypatch.setattr(settings, "litellm_master_key", None)
+    monkeypatch.setattr(settings, "db_sslmode", "prefer")
+    monkeypatch.setattr(settings, "stripe_secret_key", None)
+    monkeypatch.setattr(settings, "frontend_url", "http://localhost:5173")
+    text = " | ".join(auth.production_warnings())
+    for fragment in ("CORS_ORIGINS", "CLERK_AUTHORIZED_PARTIES", "LITELLM_MASTER_KEY", "DB_SSLMODE", "Stripe", "FRONTEND_URL"):
+        assert fragment in text

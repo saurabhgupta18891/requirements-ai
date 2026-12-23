@@ -1,4 +1,4 @@
-.PHONY: dev frontend test db-up db-down db-init seed-corpus lint logs-clear
+.PHONY: dev frontend test db-up db-down db-init db-setup db-check seed-corpus lint logs-clear docker-build docker-run
 
 # Backend API — logs to stdout and logs/backend.log
 dev:
@@ -27,6 +27,21 @@ db-down:
 # Re-apply backend/init-db.sql to a running database (idempotent: CREATE ... IF NOT EXISTS)
 db-init:
 	docker compose exec -T postgres psql -U postgres -d requirements_ai < backend/init-db.sql
+
+# Create / verify every table the API needs (extension, app tables, LangGraph checkpoints). Idempotent.
+# Works against any database named by the DB_* environment variables, e.g. a hosted one.
+db-setup:
+	cd backend && PYTHONPATH=src python scripts/setup_db.py
+
+db-check:
+	cd backend && PYTHONPATH=src python scripts/setup_db.py --check
+
+# Production image of the API (what Railway builds). See docs/DEPLOYMENT.md.
+docker-build:
+	docker build -t requirements-ai-api backend
+
+docker-run:
+	docker run --rm -p 8017:8017 -e DB_HOST=host.docker.internal -e DB_PASSWORD=postgres requirements-ai-api
 
 # Embed backend/seed/corpus.json into requirement_embeddings (needs DB + embeddings API key)
 seed-corpus:
