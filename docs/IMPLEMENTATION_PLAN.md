@@ -4,12 +4,14 @@
 
 Six phases, each ending with a working and tested slice. Nothing half-finished moves to the next phase.
 
+Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Status last audited against the code on 2026-12-23.
+
 | Phase | Focus | Duration | Status |
 |-------|-------|----------|--------|
-| 1 | Backend foundation | Week 1–2 | 🟡 In progress (scaffold done) |
-| 2 | Quality layer | Week 3–4 | ⬜ Not started |
-| 3 | Frontend core | Week 5–6 | ⬜ Not started |
-| 4 | HITL review | Week 7 | ⬜ Not started |
+| 1 | Backend foundation | Week 1–2 | 🟢 Done — verified with real LLM + Postgres (2026-12-23) |
+| 2 | Quality layer | Week 3–4 | 🟢 Done — verified with real LLM, embeddings and pgvector (2026-12-23); see notes in Phase 2 |
+| 3 | Frontend core | Week 5–6 | 🟢 Code + tests done; API contract checked against the live backend, UI not yet clicked through in a browser |
+| 4 | HITL review | Week 7 | 🟡 Placeholder only (`review_node` does not interrupt) |
 | 5 | Impact Analysis | Week 8–9 | ⬜ Not started |
 | 6 | Auth + Export + Billing | Week 10 | ⬜ Not started |
 
@@ -30,14 +32,17 @@ Six phases, each ending with a working and tested slice. Nothing half-finished m
 - [x] LLM client factory (`tools/llm.py`)
 - [x] PostgreSQL session store (`tools/session_store.py`)
 - [x] FastAPI entrypoint with `/start`, `/resume`, `/session` (`app.py`)
-- [ ] Database init script (`backend/init-db.sql`) — creates tables + pgvector
-- [ ] `acceptance_criteria` agent (stage 3 of pipeline)
-- [ ] `workflow_config.yml` updated with stage 3
-- [ ] Verify full pipeline runs against real LLM API
+- [x] Database init script (`backend/init-db.sql`) — pgvector extension + `runs` table
+- [x] Remaining tables in `init-db.sql`: `requirement_embeddings` (Phase 2; also holds the seeded corpus, `source = 'corpus'`), `review_records` (Phase 4)
+- [x] `task_to_acceptance` agent (stage 3 of pipeline) (`agents/task_to_acceptance.py`)
+- [x] `workflow_config.yml` updated with stage 3
+- [x] Run persistence to PostgreSQL `runs` table (`tools/run_store.py`) + `GET /runs`, `GET /runs/{id}`, `GET /config`
+- [x] Structured logging to `logs/` (`logging_config.py`)
+- [x] Verified full pipeline against the real LLM API + local Postgres (2026-12-23): 2 feature requests → 5 stories, 10–14 tasks, 32–53 acceptance criteria in 65–115 s; run persisted and readable via `GET /runs` and `GET /runs/{id}`
 
 #### DevOps
-- [ ] `docker-compose.yml` for local PostgreSQL + pgvector
-- [ ] `Makefile` with `make dev`, `make test`, `make db-init`
+- [x] `docker-compose.yml` for local PostgreSQL + pgvector
+- [x] `Makefile` with `make dev`, `make frontend`, `make test`, `make db-up`, `make db-init`, `make seed-corpus`, `make lint`
 
 ### Tests
 ```
@@ -48,6 +53,7 @@ backend/tests/
 ├── test_api.py              # /start returns 200 with valid input (mock LLM)
 └── test_session_store.py    # write_session / get_last_session
 ```
+All five files exist (DB and LLM are mocked; nothing needs a network or database).
 
 **Test command:**
 ```powershell
@@ -67,22 +73,32 @@ python -m pytest tests/ -q
 ### What to build
 
 #### Guidelines Validation Loop
-- [ ] `requirements_rules.json` — writing rules for each level (story, task, AC)
-- [ ] `agents/guidelines_validation.py` — LLM scorer (0–100 per item, reason)
-- [ ] `agents/guidelines_regenerate.py` — rewrites low-scoring items only
-- [ ] Wire validate → regenerate loop into `workflow.py` routing
-- [ ] `workflow_config.yml` updated with `guidelines_validation_level` per stage
+- [x] `requirements_rules.json` — writing rules for each level (story, task, AC)
+- [x] `agents/guidelines_validation.py` — LLM scorer (0–100 per item, reason); fail-open if the scorer is unavailable
+- [x] `agents/guidelines_regenerate.py` — rewrites low-scoring items only (ids, level and parent links are preserved)
+- [x] Wire validate → regenerate loop into `workflow.py` routing (bounded by `max_regeneration_loops`)
+- [x] `workflow_config.yml` has `guidelines_validation_level` per stage
+- [x] Per-run options on `/start`: `guidelines_enabled`, `guidelines_compliance_threshold`, `max_regeneration_loops`
 
 #### Two-Step Deduplication
-- [ ] `tools/embeddings.py` — embed text via OpenAI, batch calls, rate-limit backoff
-- [ ] `tools/requirement_dedup.py` — cosine top-K search against `requirement_embeddings` table
-- [ ] LLM verifier step in dedup: `DedupVerdict` model, `verify_similarity` prompt
-- [ ] Graceful degradation: LLM fail → embedding-only; embedding fail → keep as new
-- [ ] `corpus` table seeded with sample requirements for testing
+- [x] `tools/embeddings.py` — embed text via OpenAI-compatible endpoint, batch calls, rate-limit backoff
+- [x] `tools/requirement_dedup.py` — cosine top-K search against `requirement_embeddings` table (pgvector)
+- [x] LLM verifier step in dedup: `DedupVerdict` model, `verify_similarity` prompt
+- [x] Graceful degradation: LLM fail → embedding-only; embedding/search fail → keep as new
+- [x] `agents/delta_requirement.py` — workflow node: duplicates are removed from the stage output and recorded in `<stage>_existing`
+- [x] Corpus seeding: `backend/seed/corpus.json` + `make seed-corpus` (writes to `requirement_embeddings`)
+- [x] Per-run options on `/start`: `dedup_enabled`, `dedup_threshold`
+- Note: generated requirements are **not** written back to `requirement_embeddings`; only seeded/existing ones are matched against.
+
+**Real-service verification (2026-12-23)**
+- Validation loop: fired on real runs (e.g. 9 of 10 tasks scored below 90, were rewritten, and re-scored ≥ 96 avg). Promotion gate passed on every run.
+- Dedup, measured with `text-embedding-3-small` + the LLM verifier: a true duplicate of a seeded story scored 0.92 and was flagged; a vague paraphrase ("Email login", 0.73–0.78) was correctly kept because the verifier judged it a different scope; unrelated items scored 0.26–0.65. The 0.85 default is fine — lowering it only adds verifier calls.
+- Not demonstrated end to end: a full `/start` run in which the *generated* story matched the seed. Generated wording varies per run ("Implement email/password sign-in form" scored below 0.85), so that depends on the LLM's phrasing. The flagging path itself is covered by the real-service check above and by `test_pipeline_quality.py`.
+- A local `backend/.env` copied from `.env.example` overrides `DEDUP_SIMILARITY_THRESHOLD`; per-run `dedup_threshold` on `/start` overrides both.
 
 #### Promotion Gate
-- [ ] `agents/downstream_promotion.py` — structural checks (every task has ≥1 AC, etc.)
-- [ ] Wire promotion gate into `workflow_config.yml` for the last stage
+- [x] `agents/downstream_promotion.py` — structural checks (story→task→AC links, non-empty text); report-only, result in `plugin_data["promotion_gate"]`
+- [x] Wired into `workflow_config.yml` for the last stage (`task_to_acceptance`)
 
 ### Tests
 ```
@@ -104,23 +120,25 @@ backend/tests/
 ### What to build
 
 #### Setup
-- [ ] `frontend/` — Vite + React 18 + TypeScript
-- [ ] Install: `react-router-dom`, `@tanstack/react-query`, `tailwindcss`, Google Fonts (Sora + IBM Plex Sans/Mono)
-- [ ] Design tokens in `src/styles/tokens.css` (all colors, type scale)
+- [x] `frontend/` — Vite + React 18 + TypeScript
+- [x] Installed: `react-router-dom`, `tailwindcss`, `@tanstack/react-query`, Vitest + Testing Library
+- [x] Google Fonts (Sora + IBM Plex Sans/Mono) loaded in `index.html`
+- [x] Design tokens in `src/styles/tokens.css`
 
 #### Pages + Components
-- [ ] `AppShell.tsx` — top nav + left sidebar layout
-- [ ] `Dashboard.tsx` — list of runs with status badges
-- [ ] `NewRun.tsx` — `ProductContextForm` + `FeatureRequestInput` + options
-- [ ] `PipelineView.tsx` — `PipelineSidebar` + `StagePanel`
-- [ ] `RequirementCard.tsx` — ID chip, title, description, priority, status badge
-- [ ] `StatusBadge.tsx` — pending | approved | rejected | existing | ai-generated
-- [ ] `EmptyState.tsx` — empty stage with "Generate" CTA
-- [ ] `GenerateButton.tsx` — primary CTA with loading/streaming state
+- [x] `AppShell.tsx` — top nav + layout (no left sidebar; the pipeline sidebar lives in `PipelineView`)
+- [x] `Dashboard.tsx` — list of runs, loaded from the backend (`GET /runs`); the old localStorage store was removed
+- [x] `NewRun.tsx` — `ProductContextForm` + `FeatureRequestInput` + model option
+- [x] `PipelineView.tsx` — `PipelineSidebar` + `StagePanel`
+- [x] `RequirementCard.tsx` — ID chip, title, description, priority, status badge, status-coloured left border
+- [x] `StatusBadge.tsx` — pending | approved | rejected | existing | ai-generated (priority moved to `PriorityBadge.tsx`)
+- [x] `EmptyState.tsx` — empty stage with optional "Generate" CTA
+- [x] `GenerateButton.tsx` — primary CTA with loading state
 
 #### API layer
-- [ ] `utils/api.ts` — typed `startRun()`, `getRun()`, `getConfig()` wrappers
-- [ ] `hooks/useRun.ts` — polling for run status during generation
+- [x] `utils/api.ts` — `startRun()`, `getRun()`, `listRuns()`, `getConfig()`, plus `buildStartRunPayload()`
+- [x] `hooks/useRun.ts` (polls while status is `running`/`pending`), `hooks/useRuns.ts`
+- Known gap: `POST /start` is synchronous, so stages appear when the run finishes, not incrementally. True "populate in real time" needs a background-run or streaming backend change.
 
 ### Tests
 ```
@@ -128,7 +146,8 @@ frontend/tests/
 ├── RequirementCard.test.tsx   # renders title, ID, correct status badge color
 ├── StatusBadge.test.tsx       # all 5 states render correctly
 ├── ProductContextForm.test.tsx # required field validation
-└── api.test.ts                # startRun() builds correct request shape
+├── api.test.ts                # startRun() builds correct request shape
+└── components.test.tsx        # GenerateButton, EmptyState, PipelineSidebar, StagePanel, polling rule
 ```
 
 **Test command:**
@@ -148,9 +167,9 @@ npm run test
 ### What to build
 
 #### Backend
-- [ ] `agents/review.py` — LangGraph `interrupt()` node, collects and applies decisions
-- [ ] Wire review node into `workflow.py` routing (after each stage when `hitl_enabled`)
-- [ ] `POST /api/v1/runs/:id/resume` applies decisions via `Command(resume=...)`
+- [ ] `agents/review.py` — LangGraph `interrupt()` node, collects and applies decisions (today: placeholder `review_node` inside `workflow.py` that only logs)
+- [x] Review node routed in `workflow.py` after each stage when `hitl_enabled` (routing only; no pause yet)
+- [ ] `POST /resume` applies decisions via `Command(resume=...)` (endpoint exists, decision handling not implemented)
 - [ ] `review_records` table write on each decision
 
 #### Frontend
