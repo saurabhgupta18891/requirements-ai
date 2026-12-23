@@ -73,10 +73,14 @@ def test_resume_approved_flow_forward_rejected_are_held(api):
 def test_resume_until_completed(api):
     tid = start(api)["thread_id"]
     last = None
-    for _ in range(3):
+    stages = []
+    for _ in range(4):
         last = api.post("/resume", json={"thread_id": tid, "decisions": []}).json()
+        stages.append((last["pending_review"] or {}).get("stage"))
+    assert stages == ["story_to_task", "task_to_acceptance", "ac_to_testcase", None]
     assert last["status"] == "completed" and last["pending_review"] is None
     assert len(last["result"]["acceptance_criteria"]) == 2
+    assert len(last["result"]["test_cases"]) == 2
     assert api.write_run.call_args.kwargs["status"] == "completed"
 
 

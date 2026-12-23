@@ -12,9 +12,11 @@ interface Props {
   rejected?: Requirement[]
   /** When set, each card gets approve / review controls. */
   getReview?: (req: Requirement) => ReviewControls
+  /** Test cases per requirement id; shows an "N tests" marker on the card. */
+  testCounts?: Record<string, number>
 }
 
-export default function StagePanel({ title, items, existing = [], rejected = [], getReview }: Props) {
+export default function StagePanel({ title, items, existing = [], rejected = [], getReview, testCounts }: Props) {
   return (
     <section aria-label={title} className="flex-1 min-w-0">
       <div className="flex items-baseline justify-between mb-4">
@@ -27,7 +29,7 @@ export default function StagePanel({ title, items, existing = [], rejected = [],
       ) : (
         <div className="space-y-3">
           {items.map(req => (
-            <RequirementCard key={req.id} req={req} review={getReview?.(req)} />
+            <RequirementCard key={req.id} req={req} review={getReview?.(req)} testCount={testCounts?.[req.id]} />
           ))}
           {items.length === 0 && existing.length > 0 && (
             <p className="text-sm text-muted py-2">

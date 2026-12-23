@@ -5,7 +5,7 @@ Report-only — it never blocks the run. The outcome is stored in
 """
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from tools.models import Requirement, WorkflowState
 
@@ -20,6 +20,7 @@ def check_structure(
     stories: List[Requirement],
     tasks: List[Requirement],
     acceptance: List[Requirement],
+    test_cases: Optional[List[Requirement]] = None,
 ) -> List[Dict[str, str]]:
     violations: List[Dict[str, str]] = []
     story_ids = {s.id for s in stories}
@@ -48,7 +49,23 @@ def check_structure(
             elif task_ids and not set(a.parent_ids) & task_ids:
                 violations.append(_violation("ac_parent_exists", a.id, f"Parent {a.parent_ids} not among tasks"))
 
-    for item in [*stories, *tasks, *acceptance]:
+    if test_cases:
+        ac_ids = {a.id for a in acceptance}
+        parents_with_tests = {p for tc in test_cases for p in tc.parent_ids}
+        for a in acceptance:
+            if a.id not in parents_with_tests:
+                violations.append(_violation("ac_has_test_case", a.id, "Acceptance criterion has no test case"))
+        for tc in test_cases:
+            if not tc.parent_ids:
+                violations.append(_violation("tc_has_parent", tc.id, "Test case has no parent acceptance criterion"))
+            elif ac_ids and not set(tc.parent_ids) & ac_ids:
+                violations.append(_violation("tc_parent_exists", tc.id, f"Parent {tc.parent_ids} not among acceptance criteria"))
+            if not tc.steps:
+                violations.append(_violation("tc_has_steps", tc.id, "Test case has no steps"))
+            if not (tc.expected_result or "").strip():
+                violations.append(_violation("tc_has_expected_result", tc.id, "Test case has no expected result"))
+
+    for item in [*stories, *tasks, *acceptance, *(test_cases or [])]:
         if not item.title.strip() or not item.description.strip():
             violations.append(_violation("non_empty_text", item.id, "Title or description is empty"))
     return violations
@@ -59,6 +76,7 @@ def run(state: WorkflowState, stage: Dict[str, Any]) -> Dict[str, Any]:
         state.get("user_stories") or [],
         state.get("tasks") or [],
         state.get("acceptance_criteria") or [],
+        state.get("test_cases") or [],
     )
     passed = not violations
     logger.info("promotion_gate[%s]: passed=%s violations=%d", stage["id"], passed, len(violations))

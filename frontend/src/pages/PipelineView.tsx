@@ -105,6 +105,7 @@ export default function PipelineView() {
     user_stories: run.user_stories?.length ?? 0,
     tasks: run.tasks?.length ?? 0,
     acceptance_criteria: run.acceptance_criteria?.length ?? 0,
+    test_cases: run.test_cases?.length ?? 0,
   }
   const existingFor = (key: StageKey) => run.existing_matches?.[EXISTING_KEY_BY_STAGE[key]] ?? []
   const rejectedFor = (key: StageKey) => run.rejected_requirements?.[key] ?? []
@@ -112,6 +113,12 @@ export default function PipelineView() {
     user_stories: existingFor('user_stories').length,
     tasks: existingFor('tasks').length,
     acceptance_criteria: existingFor('acceptance_criteria').length,
+    test_cases: existingFor('test_cases').length,
+  }
+  // How many test cases verify each acceptance criterion (shown on the criteria cards).
+  const testCountsByCriterion: Record<string, number> = {}
+  for (const tc of run.test_cases ?? []) {
+    for (const parent of tc.parent_ids) testCountsByCriterion[parent] = (testCountsByCriterion[parent] ?? 0) + 1
   }
   const stage = STAGES.find(s => s.key === activeStage) ?? STAGES[0]
   const reviewingThisStage = !!pending && pending.state_key === activeStage
@@ -159,6 +166,7 @@ export default function PipelineView() {
             items={run[activeStage] ?? []}
             existing={existingFor(activeStage)}
             rejected={rejectedFor(activeStage)}
+            testCounts={activeStage === 'acceptance_criteria' ? testCountsByCriterion : undefined}
           />
         )}
       </div>

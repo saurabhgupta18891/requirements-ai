@@ -6,5 +6,8 @@
   {"id": "EX-US-005", "level": "user_story", "title": "Role-based access control", "description": "As an administrator, I want to assign roles to users, so that I can restrict who can edit or delete data."},
   {"id": "EX-TASK-001", "level": "task", "title": "Add POST /auth/login endpoint", "description": "Implement a login endpoint in the auth service that validates credentials and returns a signed JWT."},
   {"id": "EX-TASK-002", "level": "task", "title": "Add CSV export endpoint", "description": "Add GET /reports/{id}/export?format=csv to the reporting service streaming rows as CSV."},
-  {"id": "EX-TASK-003", "level": "task", "title": "Send comment notification emails", "description": "Add a background worker in the notifications service that emails item owners when a comment is created."}
+  {"id": "EX-TASK-003", "level": "task", "title": "Send comment notification emails", "description": "Add a background worker in the notifications service that emails item owners when a comment is created."},
+  {"id": "EX-TC-001", "level": "test_case", "title": "Log in with valid credentials", "description": "Post a registered email and correct password to the login endpoint; expect HTTP 200 and a signed JWT in the response."},
+  {"id": "EX-TC-002", "level": "test_case", "title": "Reject login with a wrong password", "description": "Post a registered email with an incorrect password; expect HTTP 401 and no token in the response."},
+  {"id": "EX-TC-003", "level": "test_case", "title": "Export report as CSV", "description": "Request a report export with format=csv; expect HTTP 200, content type text/csv and one row per report record."}
 ]

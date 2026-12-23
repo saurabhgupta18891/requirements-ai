@@ -47,6 +47,9 @@ START
   ├──► task_to_acceptance ──► [same path]
   │
   ▼
+  ├──► ac_to_testcase     ──► [same path]   (skipped when tc_enabled is false)
+  │
+  ▼
  END
 ```
 
@@ -61,7 +64,7 @@ START
 ```python
 class Requirement(BaseModel):
     id: str                        # FR-001, US-003, TASK-012
-    level: RequirementLevel        # feature_request | user_story | task | acceptance_criteria
+    level: RequirementLevel        # feature_request | user_story | task | acceptance_criteria | test_case
     title: str
     description: str
     rationale: Optional[str]

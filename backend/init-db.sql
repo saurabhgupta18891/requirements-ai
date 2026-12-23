@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS rejected_requirements JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS test_cases JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS tc_count INTEGER NOT NULL DEFAULT 0;
 
 -- Phase 2: embeddings of existing requirements, used by two-step dedup.
 -- source = 'corpus' for seeded sample/existing requirements.

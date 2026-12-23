@@ -44,6 +44,20 @@ def format_rules(level: str) -> str:
     return "\n".join(f"- {r['id']}: {r['rule']}" for r in rules)
 
 
+def format_test_fields(r: Requirement) -> List[str]:
+    """Prompt lines for the test-case-only fields (empty for other levels)."""
+    lines: List[str] = []
+    if r.test_type:
+        lines.append(f"  Type: {r.test_type}")
+    if r.preconditions:
+        lines.append(f"  Preconditions: {r.preconditions}")
+    for n, step in enumerate(r.steps, start=1):
+        lines.append(f"  Step {n}: {step.action} -> {step.expected}")
+    if r.expected_result:
+        lines.append(f"  Expected result: {r.expected_result}")
+    return lines
+
+
 def _format_items(items: List[Requirement]) -> str:
     lines = []
     for r in items:
@@ -53,6 +67,7 @@ def _format_items(items: List[Requirement]) -> str:
             lines.append(f"  Definition of Done: {r.acceptance_criteria}")
         if r.priority:
             lines.append(f"  Priority: {r.priority}")
+        lines.extend(format_test_fields(r))
         lines.append("")
     return "\n".join(lines)
 

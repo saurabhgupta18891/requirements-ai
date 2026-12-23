@@ -62,6 +62,7 @@ export default function Dashboard() {
                 <span>{run.stories_count} stories</span>
                 <span>{run.tasks_count} tasks</span>
                 <span>{run.ac_count} AC items</span>
+                {!!run.tc_count && <span>{run.tc_count} test cases</span>}
               </div>
             </Link>
           ))}

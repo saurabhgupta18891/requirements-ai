@@ -73,11 +73,20 @@ def _skipped(node: str, state: WorkflowState) -> bool:
     return False
 
 
-def _next_target(chain: List[str], start: int, fallback: str, state: WorkflowState) -> str:
+def _next_stage(stages: List[Dict[str, Any]], index: int, state: WorkflowState) -> str:
+    """First stage at or after `index` that is not switched off for this run, else "done"."""
+    for stage in stages[index:]:
+        flag = stage.get("enabled_flag")
+        if not flag or state.get(flag):
+            return stage["id"]
+    return "done"
+
+
+def _next_target(chain: List[str], start: int, stages: List[Dict[str, Any]], next_index: int, state: WorkflowState) -> str:
     for node in chain[start:]:
         if not _skipped(node, state):
             return node
-    return fallback
+    return _next_stage(stages, next_index, state)
 
 
 def build_workflow() -> StateGraph:
@@ -108,7 +117,7 @@ def build_workflow() -> StateGraph:
 
     for i, stage in enumerate(stages):
         sid = stage["id"]
-        next_id = stages[i + 1]["id"] if i + 1 < len(stages) else "done"
+        next_index = i + 1
         chain = _post_chain(stage)
 
         def _bind(fn: Callable, stage_cfg: Dict[str, Any]) -> Callable:
@@ -128,19 +137,19 @@ def build_workflow() -> StateGraph:
                 workflow.add_node(node, _bind(_special_fn(cfg, "review"), stage))
             edge_map[node] = node
 
-        def _make_route(chain_: List[str], start: int, nid: str):
+        def _make_route(chain_: List[str], start: int, nidx: int):
             def _route(state: WorkflowState):
-                return _next_target(chain_, start, nid, state)
+                return _next_target(chain_, start, stages, nidx, state)
 
             return _route
 
         # Generation node → first active chain node (or straight to the next stage).
-        gen_route = _make_route(chain, 0, next_id)
+        gen_route = _make_route(chain, 0, next_index)
         gen_route.__name__ = f"route_after_{sid}"
         workflow.add_conditional_edges(sid, gen_route, edge_map)
 
         for idx, node in enumerate(chain):
-            after = _make_route(chain, idx + 1, next_id)
+            after = _make_route(chain, idx + 1, next_index)
 
             if node.startswith("validate_"):
 

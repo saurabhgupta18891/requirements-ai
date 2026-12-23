@@ -8,6 +8,7 @@ RequirementLevel = Literal[
     "user_story",
     "task",
     "acceptance_criteria",
+    "test_case",
 ]
 
 RequirementPriority = Literal["MUST", "SHOULD", "COULD", "WONT"]
@@ -30,6 +31,16 @@ def last_value_reducer(existing, new):
     return new
 
 
+TestType = Literal["functional", "negative", "edge"]
+
+
+class TestStep(BaseModel):
+    __test__ = False  # not a pytest test class
+
+    action: str
+    expected: str = ""
+
+
 class Requirement(BaseModel):
     id: str
     level: RequirementLevel
@@ -38,6 +49,12 @@ class Requirement(BaseModel):
     rationale: Optional[str] = None
     priority: Optional[str] = None
     acceptance_criteria: Optional[str] = None
+
+    # Test cases only (level == "test_case"); None / empty for every other level
+    test_type: Optional[TestType] = None
+    preconditions: Optional[str] = None
+    steps: List[TestStep] = []
+    expected_result: Optional[str] = None
 
     # Traceability
     parent_ids: List[str] = []
@@ -60,7 +77,33 @@ class Requirement(BaseModel):
     def _normalize_priority(cls, v: Any) -> Any:
         return normalize_priority(v)
 
-    @field_validator("title", "description", "rationale", "acceptance_criteria", mode="before")
+    @field_validator("steps", mode="before")
+    @classmethod
+    def _coerce_steps(cls, v: Any) -> Any:
+        """Accept plain strings as steps (LLMs often return them) and drop empty entries."""
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v = [line for line in v.splitlines() if line.strip()]
+        steps = []
+        for item in v:
+            if isinstance(item, str):
+                if item.strip():
+                    steps.append({"action": item.strip(), "expected": ""})
+            else:
+                steps.append(item)
+        return steps
+
+    @field_validator("test_type", mode="before")
+    @classmethod
+    def _normalize_test_type(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            v = v.strip().lower()
+            return {"positive": "functional", "happy": "functional", "happy_path": "functional",
+                    "error": "negative", "edge_case": "edge", "boundary": "edge"}.get(v, v) or None
+        return v
+
+    @field_validator("title", "description", "rationale", "acceptance_criteria", "preconditions", "expected_result", mode="before")
     @classmethod
     def _coerce_list_to_str(cls, v: Any) -> Any:
         if isinstance(v, list):
@@ -96,11 +139,13 @@ class RequirementsState(TypedDict, total=False):
     user_stories: Annotated[List[Requirement], last_value_reducer]
     tasks: Annotated[List[Requirement], last_value_reducer]
     acceptance_criteria: Annotated[List[Requirement], last_value_reducer]
+    test_cases: Annotated[List[Requirement], last_value_reducer]
 
     # Dedup: items that already exist
     user_stories_existing: Annotated[List[ExistingMatch], last_value_reducer]
     tasks_existing: Annotated[List[ExistingMatch], last_value_reducer]
     acceptance_criteria_existing: Annotated[List[ExistingMatch], last_value_reducer]
+    test_cases_existing: Annotated[List[ExistingMatch], last_value_reducer]
 
     current_stage: Annotated[str, last_value_reducer]
 

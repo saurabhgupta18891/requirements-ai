@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
-import type { EditableField, Priority, Requirement, ReviewDecision } from '../types'
+import type { EditableField, Priority, Requirement, ReviewDecision, TestStep, TestType } from '../types'
 
 const PRIORITIES: Priority[] = ['MUST', 'SHOULD', 'COULD', 'WONT']
+const TEST_TYPES: TestType[] = ['functional', 'negative', 'edge']
 
 interface Props {
   item: Requirement
@@ -17,6 +18,11 @@ interface FormValues {
   acceptance_criteria: string
   priority: string
   service: string
+  // Test cases only: present in the form values only for items of level 'test_case'.
+  test_type?: string
+  preconditions?: string
+  expected_result?: string
+  steps?: TestStep[]
 }
 
 function initialValues(item: Requirement, initial?: ReviewDecision): FormValues {
@@ -27,16 +33,37 @@ function initialValues(item: Requirement, initial?: ReviewDecision): FormValues 
     priority: item.priority ?? '',
     service: item.service ?? '',
   }
+  if (item.level === 'test_case') {
+    base.test_type = item.test_type ?? ''
+    base.preconditions = item.preconditions ?? ''
+    base.expected_result = item.expected_result ?? ''
+    base.steps = (item.steps ?? []).map(s => ({ ...s }))
+  }
   if (initial?.action !== 'edit' || !initial.edits) return base
   return { ...base, ...(initial.edits as Partial<FormValues>) }
 }
 
+/** Steps without an action are dropped; text is trimmed. */
+function cleanSteps(steps: TestStep[]): TestStep[] {
+  return steps
+    .map(s => ({ action: s.action.trim(), expected: (s.expected ?? '').trim() }))
+    .filter(s => s.action)
+}
+
+const sameSteps = (a: TestStep[], b: TestStep[]) => JSON.stringify(a) === JSON.stringify(b)
+
 /** Fields whose value differs from the item. */
 export function computeEdits(item: Requirement, values: FormValues): Partial<Pick<Requirement, EditableField>> {
-  const edits: Record<string, string> = {}
+  const edits: Record<string, unknown> = {}
   for (const field of Object.keys(values) as Array<keyof FormValues>) {
-    const original = (item[field] as string | undefined) ?? ''
-    if (values[field].trim() !== original.trim()) edits[field] = values[field].trim()
+    if (field === 'steps') {
+      const steps = cleanSteps(values.steps ?? [])
+      if (!sameSteps(steps, cleanSteps(item.steps ?? []))) edits.steps = steps
+      continue
+    }
+    const value = (values[field] as string | undefined) ?? ''
+    const original = (item[field] as string | null | undefined) ?? ''
+    if (value.trim() !== original.trim()) edits[field] = value.trim()
   }
   return edits as Partial<Pick<Requirement, EditableField>>
 }
@@ -61,6 +88,11 @@ export default function ReviewModal({ item, initial, onSubmit, onClose }: Props)
   const set = (key: keyof FormValues) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => setValues(v => ({ ...v, [key]: e.target.value }))
+  const isTestCase = item.level === 'test_case'
+  const steps = values.steps ?? []
+  const setSteps = (next: TestStep[]) => setValues(v => ({ ...v, steps: next }))
+  const setStep = (i: number, patch: Partial<TestStep>) =>
+    setSteps(steps.map((s, idx) => (idx === i ? { ...s, ...patch } : s)))
 
   const reject = () => {
     if (!comment.trim()) {
@@ -97,10 +129,48 @@ export default function ReviewModal({ item, initial, onSubmit, onClose }: Props)
             <label htmlFor="rv-description" className="block text-xs text-muted mb-1">Description</label>
             <textarea id="rv-description" rows={3} className={`${fieldCls} resize-none`} value={values.description} onChange={set('description')} />
           </div>
+          {isTestCase ? (
+            <>
+              <div>
+                <label htmlFor="rv-type" className="block text-xs text-muted mb-1">Test type</label>
+                <select id="rv-type" className={fieldCls} value={values.test_type ?? ''} onChange={set('test_type')}>
+                  <option value="">—</option>
+                  {TEST_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rv-pre" className="block text-xs text-muted mb-1">Preconditions</label>
+                <textarea id="rv-pre" rows={2} className={`${fieldCls} resize-none`} value={values.preconditions ?? ''} onChange={set('preconditions')} />
+              </div>
+              <fieldset>
+                <legend className="block text-xs text-muted mb-1">Steps</legend>
+                <div className="space-y-2">
+                  {steps.map((step, i) => (
+                    <div key={i} className="flex gap-2 items-start">
+                      <span className="font-mono text-xs text-muted pt-2 w-5">{i + 1}.</span>
+                      <input aria-label={`Step ${i + 1} action`} placeholder="Action" className={fieldCls}
+                        value={step.action} onChange={e => setStep(i, { action: e.target.value })} />
+                      <input aria-label={`Step ${i + 1} expected`} placeholder="Expected result" className={fieldCls}
+                        value={step.expected} onChange={e => setStep(i, { expected: e.target.value })} />
+                      <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps(steps.filter((_, idx) => idx !== i))}
+                        className="text-muted hover:text-rejected text-lg leading-none pt-1">✕</button>
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setSteps([...steps, { action: '', expected: '' }])}
+                  className="mt-2 text-xs text-cobalt hover:underline">+ Add step</button>
+              </fieldset>
+              <div>
+                <label htmlFor="rv-expected" className="block text-xs text-muted mb-1">Expected result</label>
+                <textarea id="rv-expected" rows={2} className={`${fieldCls} resize-none`} value={values.expected_result ?? ''} onChange={set('expected_result')} />
+              </div>
+            </>
+          ) : (
           <div>
             <label htmlFor="rv-ac" className="block text-xs text-muted mb-1">Acceptance criteria</label>
             <textarea id="rv-ac" rows={3} className={`${fieldCls} resize-none`} value={values.acceptance_criteria} onChange={set('acceptance_criteria')} />
           </div>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="rv-priority" className="block text-xs text-muted mb-1">Priority</label>

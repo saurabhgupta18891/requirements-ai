@@ -23,7 +23,11 @@ from tools.review_store import write_review_records
 
 logger = logging.getLogger(__name__)
 
-EDITABLE_FIELDS = ("title", "description", "rationale", "priority", "acceptance_criteria", "service", "module")
+EDITABLE_FIELDS = (
+    "title", "description", "rationale", "priority", "acceptance_criteria", "service", "module",
+    # test cases
+    "test_type", "preconditions", "steps", "expected_result",
+)
 
 
 class ReviewError(ValueError):
@@ -87,7 +91,8 @@ def apply_decisions(
             rejected.append(item.model_copy(update={"review_status": "rejected", "review_comment": d.reason}))
             records.append({"requirement_id": item.id, "decision": "rejected", "comment": d.reason})
         else:  # edit
-            diff = {f: [getattr(item, f), v] for f, v in d.edits.items() if getattr(item, f) != v}
+            before = item.model_dump()  # plain data: nested steps must stay JSON-serialisable
+            diff = {f: [before.get(f), v] for f, v in d.edits.items() if before.get(f) != v}
             try:
                 edited = Requirement(**{**item.model_dump(), **d.edits, "review_status": "approved", "review_comment": d.reason})
             except ValidationError as exc:

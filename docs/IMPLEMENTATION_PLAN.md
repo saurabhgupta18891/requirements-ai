@@ -12,8 +12,9 @@ Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Statu
 | 2 | Quality layer | Week 3–4 | 🟢 Done — verified with real LLM, embeddings and pgvector (2026-12-23); see notes in Phase 2 |
 | 3 | Frontend core | Week 5–6 | 🟢 Done — UI clicked through in a browser against the live stack (2026-12-23) |
 | 4 | HITL review | Week 7 | 🟢 Done — verified end-to-end in a browser against real LLM + Postgres (2026-12-23); see notes in Phase 4 |
-| 5 | Impact Analysis | Week 8–9 | ⬜ Not started |
-| 6 | Auth + Export + Billing | Week 10 | ⬜ Not started |
+| 5 | Test case generation | Week 8 | 🟢 Done — verified with real LLM and in a browser (2026-12-23); see notes in Phase 5 |
+| 6 | Impact Analysis | Week 9–10 | ⬜ Not started (moved from Phase 5) |
+| 7 | Auth + Export + Billing | Week 11 | ⬜ Not started |
 
 ---
 
@@ -204,7 +205,56 @@ frontend/tests/
 
 ---
 
-## Phase 5 — Impact Analysis
+## Phase 5 — Test Case Generation
+
+**Goal**: A 4th pipeline stage turns each acceptance criterion into concrete test cases, with the same quality checks and human review as the earlier stages.
+
+```
+feature_request → user_stories → tasks → acceptance_criteria → test_cases
+```
+
+### What to build
+
+#### Backend
+- [x] `agents/ac_to_testcase.py` — batched prompt; parent task and story passed as context; 1–2 cases per criterion (`functional` / `negative` / `edge`); every case traces to its criterion via `parent_ids` and inherits its priority
+- [x] `Requirement` model: level `test_case` plus optional `test_type`, `preconditions`, `steps` (`[{action, expected}]`), `expected_result`; state keys `test_cases`, `test_cases_existing`
+- [x] `workflow_config.yml`: stage `ac_to_testcase` with the full post-generation chain (dedup → guidelines validate/regenerate → promotion gate → review); the old parallel `testcase` entry on the story stage is removed
+- [x] `enabled_flag: tc_enabled` — the stage is skipped for a run when "Generate test cases" is off (`_next_stage` in `workflow.py`)
+- [x] `requirements_rules.json`: `test_case` rules (TC1–TC6); regenerate and validation prompts include steps / expected result
+- [x] Promotion gate coverage checks: every acceptance criterion has a test case; each case has a known parent, steps and an expected result
+- [x] Review node: `test_type`, `preconditions`, `steps`, `expected_result` are editable; audit diff stays JSON-serialisable
+- [x] Persistence: `runs.test_cases` + `runs.tc_count` (also in `init-db.sql`), returned by `GET /runs` and `GET /runs/{id}`
+- [x] Seed corpus gains 3 test-case entries for dedup
+
+#### Frontend
+- [x] "Test Cases" as the 4th stage in the sidebar; "needs review" marker and review landing work as for other stages
+- [x] `TestCaseDetails.tsx` — type chip, preconditions, numbered steps with expected results, overall expected result
+- [x] `ReviewModal` — test type, preconditions, step editor (add / remove / edit), expected result
+- [x] A pending edit is previewed on the card before the review is submitted
+- [x] "Generate test cases" checkbox on New Run (on by default; `tc_enabled: false` is sent only when switched off)
+- [x] Dashboard shows the test case count; acceptance-criteria cards show "N tests"
+
+#### Design decisions
+- Test cases are generated from acceptance criteria, not stories: criteria are already Given/When/Then and carry the trace links.
+- Test cases reuse the `Requirement` model and the whole quality/review machinery rather than a separate model.
+- The promotion gate stays on the acceptance-criteria stage too, so structure is still reported when test generation is off.
+- Runs without test cases (older runs, or generation switched off) simply show an empty Test Cases stage.
+
+### Tests
+```
+backend/tests/
+└── test_testcase_agent.py      # model coercion, agent output handling, gating, quality chain, gate coverage, review edits
+                                # (+ 4-stage pause/resume in test_resume_api.py, tc columns in test_run_store.py)
+
+frontend/tests/
+└── testCases.test.tsx          # card, 4th stage, "N tests", dashboard, New Run option, modal step editing, computeEdits
+```
+
+**Phase 5 done when:** Run produces test cases for every acceptance criterion, they can be reviewed/edited/rejected, and they appear in the run, dashboard and audit trail. ✅ Verified against real OpenAI + Postgres (every AC covered, promotion gate passed) and in a browser.
+
+---
+
+## Phase 6 — Impact Analysis
 
 **Goal**: After review, users see which existing services and tests are affected by new requirements.
 
@@ -243,11 +293,11 @@ backend/tests/
 └── test_impact_node.py         # background worker starts, errors don't block pipeline
 ```
 
-**Phase 5 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
+**Phase 6 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
 
 ---
 
-## Phase 6 — Auth + Export + Billing
+## Phase 7 — Auth + Export + Billing
 
 **Goal**: Users log in, have isolated runs, can export results, and are on a free or paid tier.
 
@@ -283,7 +333,7 @@ frontend/tests/
 └── UsageBanner.test.tsx       # correct count display, upgrade CTA visible at limit
 ```
 
-**Phase 6 done when:** New user can sign up, run 3 free pipeline runs, see usage counter, upgrade to paid, export results as Excel.
+**Phase 7 done when:** New user can sign up, run 3 free pipeline runs, see usage counter, upgrade to paid, export results as Excel.
 
 ---
 
@@ -317,16 +367,17 @@ requirements-ai/
 │   │   │   ├── guidelines_validation.py  # Phase 2
 │   │   │   ├── guidelines_regenerate.py  # Phase 2
 │   │   │   ├── review.py                 # Phase 4
-│   │   │   ├── impact_analysis.py        # Phase 5
+│   │   │   ├── ac_to_testcase.py         # Phase 5
+│   │   │   ├── impact_analysis.py        # Phase 6
 │   │   │   └── downstream_promotion.py   # Phase 2
 │   │   ├── tools/
 │   │   │   ├── models.py
 │   │   │   ├── llm.py
 │   │   │   ├── embeddings.py             # Phase 2
 │   │   │   ├── requirement_dedup.py      # Phase 2
-│   │   │   ├── ia_client.py              # Phase 5
-│   │   │   ├── export.py                 # Phase 6
-│   │   │   ├── usage.py                  # Phase 6
+│   │   │   ├── ia_client.py              # Phase 6
+│   │   │   ├── export.py                 # Phase 7
+│   │   │   ├── usage.py                  # Phase 7
 │   │   │   └── session_store.py
 │   │   ├── app.py
 │   │   ├── workflow.py
@@ -344,7 +395,7 @@ requirements-ai/
 │   │   └── utils/                        # Phase 3+
 │   ├── tests/
 │   └── package.json
-├── impact-analysis/                      # Phase 5
+├── impact-analysis/                      # Phase 6
 │   ├── src/
 │   │   ├── stages/
 │   │   └── app.py

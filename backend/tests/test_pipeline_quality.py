@@ -15,6 +15,7 @@ AGENT_MODULES = [
     "agents.feature_to_story",
     "agents.story_to_task",
     "agents.task_to_acceptance",
+    "agents.ac_to_testcase",
     "agents.guidelines_validation",
     "agents.guidelines_regenerate",
     "agents.delta_requirement",
@@ -49,6 +50,12 @@ class ScriptedLLM:
             return json.dumps([{"id": "x", "level": "acceptance_criteria", "title": f"AC {i}",
                                 "description": "Given a, When b, Then c", "priority": "MUST", "parent_ids": [i]}
                                for i in ids])
+        if "designing test cases" in system:
+            ids = re.findall(r"^\[(AC-\d+)\]", user, re.M)
+            return json.dumps([{"id": "x", "level": "test_case", "title": f"Verify {i}", "description": f"checks {i}",
+                                "test_type": "functional", "preconditions": "user exists",
+                                "steps": [{"action": "do it", "expected": "it happens"}],
+                                "expected_result": "200 OK", "parent_ids": [i]} for i in ids])
         if "quality reviewer" in system:
             ids = re.findall(r"^\[([A-Z]+-\d+)\]", user, re.M)
             return json.dumps([

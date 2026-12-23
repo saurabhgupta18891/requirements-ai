@@ -24,6 +24,8 @@ export interface StartRunPayload {
   }
   model_alias?: string
   hitl_enabled?: boolean
+  /** Generate test cases from the acceptance criteria (server default: true). */
+  tc_enabled?: boolean
 }
 
 export interface StartRunResponse {
@@ -51,6 +53,8 @@ export interface StartRunFormValues {
   model_alias?: string
   /** Pause for human review after each stage. */
   hitl_enabled?: boolean
+  /** Generate test cases after the acceptance criteria; defaults to true. */
+  tc_enabled?: boolean
 }
 
 /** Build the POST /start payload from the New Run form values. */
@@ -76,6 +80,7 @@ export function buildStartRunPayload(form: StartRunFormValues): StartRunPayload 
     },
     model_alias: form.model_alias || undefined,
     hitl_enabled: form.hitl_enabled ? true : undefined,
+    tc_enabled: form.tc_enabled === false ? false : undefined,
   }
 }
 

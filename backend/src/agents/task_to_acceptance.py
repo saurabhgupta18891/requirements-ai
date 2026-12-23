@@ -106,4 +106,7 @@ def run(state: WorkflowState) -> Dict[str, Any]:
             logger.warning("task_to_acceptance: skipping malformed item %s: %s", item.get("id"), exc)
 
     logger.info("task_to_acceptance: generated %d acceptance criteria", len(ac_items))
-    return {"acceptance_criteria": ac_items, "current_stage": "done"}
+    return {
+        "acceptance_criteria": ac_items,
+        "current_stage": "ac_to_testcase" if state.get("tc_enabled") else "done",
+    }

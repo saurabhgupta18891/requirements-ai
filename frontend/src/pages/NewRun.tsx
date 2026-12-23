@@ -18,6 +18,7 @@ export default function NewRun() {
   const [featureText, setFeatureText] = useState('')
   const [modelAlias, setModelAlias] = useState('')
   const [hitl, setHitl] = useState(false)
+  const [testCases, setTestCases] = useState(true)
   const [showErrors, setShowErrors] = useState(false)
 
   // Backend may not be running yet — the model list is optional.
@@ -38,7 +39,7 @@ export default function NewRun() {
     if (validateProductContext(context).length > 0 || countFeatureRequests(featureText) === 0) return
 
     mutation.mutate(
-      buildStartRunPayload({ ...context, feature_requests_text: featureText, model_alias: modelAlias, hitl_enabled: hitl })
+      buildStartRunPayload({ ...context, feature_requests_text: featureText, model_alias: modelAlias, hitl_enabled: hitl, tc_enabled: testCases })
     )
   }
 
@@ -68,6 +69,13 @@ export default function NewRun() {
               </select>
             </div>
           )}
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input type="checkbox" className="mt-0.5" checked={testCases} onChange={e => setTestCases(e.target.checked)} />
+            <span>
+              Generate test cases
+              <span className="block text-xs text-muted">Turn each acceptance criterion into functional, negative and edge test cases.</span>
+            </span>
+          </label>
           <label className="flex items-start gap-2 text-sm text-ink">
             <input type="checkbox" className="mt-0.5" checked={hitl} onChange={e => setHitl(e.target.checked)} />
             <span>

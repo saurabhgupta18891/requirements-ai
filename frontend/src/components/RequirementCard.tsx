@@ -1,6 +1,7 @@
 import type { Requirement, ReviewDecision, ReviewStatus } from '../types'
 import { getReviewStatus } from '../utils/status'
 import PriorityBadge from './PriorityBadge'
+import TestCaseDetails from './TestCaseDetails'
 import StatusBadge, { STATUS_META } from './StatusBadge'
 
 /** Review controls shown on a card while its stage is waiting for a decision. */
@@ -19,7 +20,16 @@ export function statusFromDecision(decision?: ReviewDecision): ReviewStatus {
   return decision.action === 'reject' ? 'rejected' : 'approved'
 }
 
-export default function RequirementCard({ req, review }: { req: Requirement; review?: ReviewControls }) {
+interface CardProps {
+  req: Requirement
+  review?: ReviewControls
+  /** Number of test cases that verify this item (acceptance criteria only). */
+  testCount?: number
+}
+
+export default function RequirementCard({ req: original, review, testCount }: CardProps) {
+  // A pending edit is previewed on the card so the reviewer sees what will be approved.
+  const req: Requirement = review?.decision?.action === 'edit' ? { ...original, ...review.decision.edits } : original
   const status = review ? statusFromDecision(review.decision) : getReviewStatus(req)
   const edited = review?.decision?.action === 'edit'
   const comment = review?.decision?.reason ?? req.review_comment
@@ -40,13 +50,20 @@ export default function RequirementCard({ req, review }: { req: Requirement; rev
         {edited && (
           <span className="font-mono text-[11px] px-2 py-0.5 rounded font-medium bg-amber-50 text-pending">edited</span>
         )}
+        {req.level === 'test_case' && req.test_type && (
+          <span className="font-mono text-[11px] px-2 py-0.5 rounded font-medium bg-slate-100 text-slate-700">{req.test_type}</span>
+        )}
         <PriorityBadge priority={req.priority} />
+        {testCount !== undefined && testCount > 0 && (
+          <span className="font-mono text-[11px] text-muted">{testCount} {testCount === 1 ? 'test' : 'tests'}</span>
+        )}
         {req.service && (
           <span className="text-xs text-muted">{req.service}</span>
         )}
       </div>
       <h3 className="font-medium text-sm text-ink leading-snug">{req.title}</h3>
       <p className="text-sm text-slate-600 leading-relaxed">{req.description}</p>
+      {req.level === 'test_case' && <TestCaseDetails req={req} />}
       {req.acceptance_criteria && (
         <div className="text-xs border-t border-border pt-2 mt-1 text-slate-600">
           <span className="font-medium text-ink">AC: </span>

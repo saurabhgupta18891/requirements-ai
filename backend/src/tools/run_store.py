@@ -33,10 +33,13 @@ CREATE TABLE IF NOT EXISTS runs (
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS existing_matches JSONB NOT NULL DEFAULT '{}';
 -- Items a human rejected in review, keyed by stage output ({"user_stories": [...]}); held back from later stages.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS rejected_requirements JSONB NOT NULL DEFAULT '{}';
+-- Stage 4 output (test cases generated from the acceptance criteria).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS test_cases JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS tc_count INTEGER NOT NULL DEFAULT 0;
 """
 
 # State keys holding ExistingMatch lists, one per stage.
-EXISTING_KEYS = ("user_stories_existing", "tasks_existing", "acceptance_criteria_existing")
+EXISTING_KEYS = ("user_stories_existing", "tasks_existing", "acceptance_criteria_existing", "test_cases_existing")
 
 
 def extract_existing_matches(result: Dict[str, Any]) -> Dict[str, Any]:
@@ -73,6 +76,7 @@ def write_run(
     user_stories = result.get("user_stories") or []
     tasks = result.get("tasks") or []
     acceptance_criteria = result.get("acceptance_criteria") or []
+    test_cases = result.get("test_cases") or []
 
     with _conn() as conn:
         with conn.cursor() as cur:
@@ -82,8 +86,8 @@ def write_run(
                     thread_id, status, product_name, model_alias,
                     feature_requests, user_stories, tasks, acceptance_criteria,
                     stories_count, tasks_count, ac_count, duration_ms, existing_matches,
-                    rejected_requirements
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    rejected_requirements, test_cases, tc_count
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (thread_id) DO UPDATE SET
                     status              = EXCLUDED.status,
                     product_name        = EXCLUDED.product_name,
@@ -95,6 +99,8 @@ def write_run(
                     stories_count       = EXCLUDED.stories_count,
                     tasks_count         = EXCLUDED.tasks_count,
                     ac_count            = EXCLUDED.ac_count,
+                    test_cases          = EXCLUDED.test_cases,
+                    tc_count            = EXCLUDED.tc_count,
                     -- a resumed run adds the time spent after review to the time before it
                     duration_ms         = COALESCE(runs.duration_ms, 0) + COALESCE(EXCLUDED.duration_ms, 0)
                 """,
@@ -113,15 +119,18 @@ def write_run(
                     duration_ms,
                     json.dumps(extract_existing_matches(result)),
                     json.dumps(result.get("rejected_requirements") or {}),
+                    json.dumps(test_cases),
+                    len(test_cases),
                 ),
             )
         conn.commit()
     logger.info(
-        "run_store | saved run %s — %d stories, %d tasks, %d AC",
+        "run_store | saved run %s — %d stories, %d tasks, %d AC, %d test cases",
         thread_id,
         len(user_stories),
         len(tasks),
         len(acceptance_criteria),
+        len(test_cases),
     )
 
 
@@ -131,7 +140,7 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
             cur.execute(
                 """
                 SELECT thread_id, created_at, status, product_name, model_alias,
-                       stories_count, tasks_count, ac_count, duration_ms
+                       stories_count, tasks_count, ac_count, duration_ms, tc_count
                 FROM runs
                 ORDER BY created_at DESC
                 LIMIT %s
@@ -150,6 +159,7 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
             "tasks_count": r[6],
             "ac_count": r[7],
             "duration_ms": r[8],
+            "tc_count": r[9],
         }
         for r in rows
     ]
@@ -163,7 +173,7 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
                 SELECT thread_id, created_at, status, product_name, model_alias,
                        feature_requests, user_stories, tasks, acceptance_criteria,
                        stories_count, tasks_count, ac_count, duration_ms, existing_matches,
-                       rejected_requirements
+                       rejected_requirements, test_cases, tc_count
                 FROM runs WHERE thread_id = %s
                 """,
                 (thread_id,),
@@ -187,4 +197,6 @@ def get_run(thread_id: str) -> Optional[Dict[str, Any]]:
         "duration_ms": row[12],
         "existing_matches": row[13] or {},
         "rejected_requirements": row[14] or {},
+        "test_cases": row[15] or [],
+        "tc_count": row[16],
     }

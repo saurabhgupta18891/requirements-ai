@@ -3,14 +3,18 @@
 import logging
 from typing import Any, Dict, List
 
-from agents.guidelines_validation import format_rules
+from agents.guidelines_validation import format_rules, format_test_fields
 from tools.llm import get_llm_client, parse_llm_json_response
 from tools.models import Requirement, WorkflowState
 
 logger = logging.getLogger(__name__)
 
 # Fields the LLM may change. Identity, level and traceability stay as generated.
-_REWRITABLE = ("title", "description", "rationale", "priority", "acceptance_criteria")
+_REWRITABLE = (
+    "title", "description", "rationale", "priority", "acceptance_criteria",
+    # test cases
+    "preconditions", "steps", "expected_result",
+)
 
 SYSTEM_PROMPT = """You are a requirements editor. Rewrite each requirement so it fully
 complies with the writing rules. Keep the original intent and scope; fix only what the
@@ -21,6 +25,9 @@ Rules:
 
 Respond ONLY with a valid JSON array with one object per requirement:
 [{{"id": "<same id>", "title": "...", "description": "...", "rationale": "...", "priority": "MUST|SHOULD|COULD|WONT", "acceptance_criteria": "..."}}]
+
+For test cases (ids starting with TC) return instead:
+[{{"id": "<same id>", "title": "...", "description": "...", "preconditions": "...", "steps": [{{"action": "...", "expected": "..."}}], "expected_result": "...", "priority": "MUST|SHOULD|COULD|WONT"}}]
 """
 
 
@@ -35,6 +42,7 @@ def _format_failing(items: List[Requirement], feedback: Dict[str, Dict[str, Any]
             lines.append(f"  Priority: {r.priority}")
         if r.acceptance_criteria:
             lines.append(f"  Definition of Done: {r.acceptance_criteria}")
+        lines.extend(format_test_fields(r))
         fb = feedback.get(r.id, {})
         lines.append(f"  Review score: {fb.get('score')} — {fb.get('reason', '')}")
         lines.append("")

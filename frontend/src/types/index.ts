@@ -1,9 +1,17 @@
-export type RequirementLevel = 'feature_request' | 'user_story' | 'task' | 'acceptance_criteria'
+export type RequirementLevel = 'feature_request' | 'user_story' | 'task' | 'acceptance_criteria' | 'test_case'
 
 export type Priority = 'MUST' | 'SHOULD' | 'COULD' | 'WONT'
 
 /** Review / provenance state shown on a requirement card. */
 export type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'existing' | 'ai-generated'
+
+export type TestType = 'functional' | 'negative' | 'edge'
+
+/** One step of a test case, with the result expected after it. */
+export interface TestStep {
+  action: string
+  expected: string
+}
 
 export interface Requirement {
   id: string
@@ -13,6 +21,11 @@ export interface Requirement {
   rationale?: string
   priority?: Priority
   acceptance_criteria?: string
+  /** Test cases only (level 'test_case'). */
+  test_type?: TestType | null
+  preconditions?: string | null
+  steps?: TestStep[]
+  expected_result?: string | null
   parent_ids: string[]
   source_ids: string[]
   service?: string
@@ -25,7 +38,7 @@ export interface Requirement {
   review_comment?: string | null
 }
 
-export type StageKey = 'user_stories' | 'tasks' | 'acceptance_criteria'
+export type StageKey = 'user_stories' | 'tasks' | 'acceptance_criteria' | 'test_cases'
 
 /** A generated item that dedup matched to an existing requirement and dropped from the stage output. */
 export interface ExistingMatch {
@@ -39,7 +52,8 @@ export interface ExistingMatch {
   similarity: number
 }
 
-export type ExistingMatchKey = 'user_stories_existing' | 'tasks_existing' | 'acceptance_criteria_existing'
+export type ExistingMatchKey =
+  | 'user_stories_existing' | 'tasks_existing' | 'acceptance_criteria_existing' | 'test_cases_existing'
 
 /** Dedup matches per stage; a stage is absent when nothing matched. */
 export type ExistingMatches = Partial<Record<ExistingMatchKey, ExistingMatch[]>>
@@ -49,6 +63,7 @@ export const EXISTING_KEY_BY_STAGE: Record<StageKey, ExistingMatchKey> = {
   user_stories: 'user_stories_existing',
   tasks: 'tasks_existing',
   acceptance_criteria: 'acceptance_criteria_existing',
+  test_cases: 'test_cases_existing',
 }
 
 /** Row returned by GET /runs (no payloads). */
@@ -61,6 +76,8 @@ export interface RunSummary {
   stories_count: number
   tasks_count: number
   ac_count: number
+  /** Absent on runs saved before test case generation existed. */
+  tc_count?: number
   duration_ms: number | null
 }
 
@@ -70,6 +87,8 @@ export interface RunDetail extends RunSummary {
   user_stories: Requirement[]
   tasks: Requirement[]
   acceptance_criteria: Requirement[]
+  /** Absent when the run was started without test case generation. */
+  test_cases?: Requirement[]
   /** Absent on runs saved before dedup matches were persisted. */
   existing_matches?: ExistingMatches
   /** Items a reviewer rejected, per stage; absent on runs without review. */
@@ -85,6 +104,7 @@ export type ReviewAction = 'approve' | 'reject' | 'edit'
 /** Fields a reviewer may change on an item. */
 export type EditableField =
   | 'title' | 'description' | 'rationale' | 'priority' | 'acceptance_criteria' | 'service' | 'module'
+  | 'test_type' | 'preconditions' | 'steps' | 'expected_result'
 
 export interface ReviewDecision {
   id: string

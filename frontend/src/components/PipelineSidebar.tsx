@@ -4,6 +4,7 @@ export const STAGES: Array<{ key: StageKey; label: string }> = [
   { key: 'user_stories', label: 'User Stories' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'acceptance_criteria', label: 'Acceptance Criteria' },
+  { key: 'test_cases', label: 'Test Cases' },
 ]
 
 interface Props {

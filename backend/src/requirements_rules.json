@@ -21,5 +21,13 @@
     {"id": "A3", "rule": "Expected outcome is observable and measurable (status code, value, message, state change)."},
     {"id": "A4", "rule": "Is independently verifiable by an automated or manual test."},
     {"id": "A5", "rule": "Contains no implementation detail and no subjective words such as 'quickly' or 'user-friendly'."}
+  ],
+  "test_case": [
+    {"id": "TC1", "rule": "Title is a short imperative phrase stating what is verified (e.g. 'Reject login with an expired password')."},
+    {"id": "TC2", "rule": "Verifies exactly one behaviour of one acceptance criterion."},
+    {"id": "TC3", "rule": "Lists preconditions that state the system and data state needed before the test starts."},
+    {"id": "TC4", "rule": "Steps are ordered, concrete actions a tester can execute without guessing; each step has an observable expected result."},
+    {"id": "TC5", "rule": "Expected result is observable and measurable (status code, value, message, state change), never 'works' or 'correctly'."},
+    {"id": "TC6", "rule": "Contains no implementation detail (no class names, SQL, internal functions) and no subjective words."}
   ]
 }
