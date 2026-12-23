@@ -28,6 +28,12 @@ async def lifespan(app: FastAPI):
     logger.info("Starting RequirementsAI API...")
     init_tables()
     init_runs_table()
+    try:
+        from tools.requirement_dedup import init_table as init_embeddings_table
+        init_embeddings_table()
+    except Exception:
+        # Dedup degrades gracefully without the table (e.g. pgvector not installed).
+        logger.warning("requirement_embeddings table unavailable; dedup will keep all items as new", exc_info=True)
     from workflow import build_app
     _workflow_app = build_app()
     logger.info("Workflow ready.")
@@ -76,6 +82,10 @@ class StartRequest(BaseModel):
     ia_enabled: bool = True
     model_alias: Optional[str] = None
     dedup_threshold: Optional[float] = None
+    dedup_enabled: bool = True
+    guidelines_enabled: bool = True
+    guidelines_compliance_threshold: Optional[float] = None
+    max_regeneration_loops: Optional[int] = None
     start_stage: Optional[str] = None
 
 
@@ -135,6 +145,10 @@ def start(req: StartRequest):
         "ia_enabled": req.ia_enabled,
         "model_alias": req.model_alias or settings.llm_default_model,
         "dedup_threshold": req.dedup_threshold,
+        "dedup_enabled": req.dedup_enabled,
+        "guidelines_enabled": req.guidelines_enabled,
+        "guidelines_compliance_threshold": req.guidelines_compliance_threshold,
+        "max_regeneration_loops": req.max_regeneration_loops,
         "current_stage": req.start_stage or "feature_to_story",
         "thread_id": thread_id,
         "plugin_data": {},

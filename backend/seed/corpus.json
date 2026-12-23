@@ -1,0 +1,10 @@
+[
+  {"id": "EX-US-001", "level": "user_story", "title": "Password login", "description": "As a registered user, I want to log in with my email and password, so that I can access my account."},
+  {"id": "EX-US-002", "level": "user_story", "title": "Password reset by email", "description": "As a user who forgot my password, I want to reset it through an emailed link, so that I can regain access to my account."},
+  {"id": "EX-US-003", "level": "user_story", "title": "Export data as CSV", "description": "As an analyst, I want to export my report data as a CSV file, so that I can analyse it in a spreadsheet."},
+  {"id": "EX-US-004", "level": "user_story", "title": "Email notifications for comments", "description": "As a project member, I want an email when someone comments on my item, so that I can respond promptly."},
+  {"id": "EX-US-005", "level": "user_story", "title": "Role-based access control", "description": "As an administrator, I want to assign roles to users, so that I can restrict who can edit or delete data."},
+  {"id": "EX-TASK-001", "level": "task", "title": "Add POST /auth/login endpoint", "description": "Implement a login endpoint in the auth service that validates credentials and returns a signed JWT."},
+  {"id": "EX-TASK-002", "level": "task", "title": "Add CSV export endpoint", "description": "Add GET /reports/{id}/export?format=csv to the reporting service streaming rows as CSV."},
+  {"id": "EX-TASK-003", "level": "task", "title": "Send comment notification emails", "description": "Add a background worker in the notifications service that emails item owners when a comment is created."}
+]

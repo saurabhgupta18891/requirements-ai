@@ -1,4 +1,4 @@
-.PHONY: dev frontend test db-up db-down lint logs-clear
+.PHONY: dev frontend test db-up db-down db-init seed-corpus lint logs-clear
 
 # Backend API — logs to stdout and logs/backend.log
 dev:
@@ -23,6 +23,14 @@ db-up:
 
 db-down:
 	docker compose down
+
+# Re-apply backend/init-db.sql to a running database (idempotent: CREATE ... IF NOT EXISTS)
+db-init:
+	docker compose exec -T postgres psql -U postgres -d requirements_ai < backend/init-db.sql
+
+# Embed backend/seed/corpus.json into requirement_embeddings (needs DB + embeddings API key)
+seed-corpus:
+	cd backend && PYTHONPATH=src python scripts/seed_corpus.py
 
 lint:
 	cd backend && python -m ruff check src/ tests/

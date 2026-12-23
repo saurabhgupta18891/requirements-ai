@@ -1,5 +1,10 @@
 # RequirementsAI pipeline — each stage is a separate agent module.
 # Add a new stage by creating agents/<name>.py and adding an entry here.
+#
+# Post-generation chain per stage (fixed order):
+#   resolve_duplicates -> guidelines validate/regenerate loop -> promotion_gate -> review
+# - resolve_duplicates / promotion_gate / review: enabled via post_nodes
+# - guidelines loop: enabled when guidelines_validation_level is set
 
 pipeline:
   stages:
@@ -11,6 +16,8 @@ pipeline:
       guidelines_validation_level: story
       enabled: true
       post_nodes:
+        - node: resolve_duplicates
+          enabled: true
         - node: review
           enabled: true
         - node: testcase
@@ -25,6 +32,8 @@ pipeline:
       guidelines_validation_level: task
       enabled: true
       post_nodes:
+        - node: resolve_duplicates
+          enabled: true
         - node: review
           enabled: true
 
@@ -36,16 +45,21 @@ pipeline:
       guidelines_validation_level: acceptance_criteria
       enabled: true
       post_nodes:
+        - node: promotion_gate
+          enabled: true
         - node: review
           enabled: true
 
+  # Node name -> module exposing run(state, stage_cfg). Entries whose modules do not exist
+  # yet (testcase, impact_analysis) are Phase 5+ and are not loaded.
   special_nodes:
     review: agents.review
     testcase: agents.req_to_testcase
     impact_analysis: agents.impact_analysis
     guidelines_validate: agents.guidelines_validation
-    guidelines_regenerate: agents.guidelines_validation
+    guidelines_regenerate: agents.guidelines_regenerate
     resolve_duplicates: agents.delta_requirement
+    promotion_gate: agents.downstream_promotion
 
   service_catalog:
     - id: llm

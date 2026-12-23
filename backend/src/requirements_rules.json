@@ -1,0 +1,25 @@
+{
+  "story": [
+    {"id": "S1", "rule": "Uses the form 'As a <role>, I want <capability>, so that <benefit>'."},
+    {"id": "S2", "rule": "Describes one user-visible capability; no bundled 'and/or' features."},
+    {"id": "S3", "rule": "States a concrete benefit or business value, not a restatement of the capability."},
+    {"id": "S4", "rule": "Is free of implementation detail (no frameworks, tables, endpoints)."},
+    {"id": "S5", "rule": "Uses unambiguous language: no 'fast', 'easy', 'etc.', 'as appropriate' without a measurable meaning."},
+    {"id": "S6", "rule": "Has a title that is a short noun or verb phrase and a priority of MUST, SHOULD, COULD or WONT."}
+  ],
+  "task": [
+    {"id": "T1", "rule": "Title is a short imperative verb phrase (e.g. 'Add login endpoint')."},
+    {"id": "T2", "rule": "Is completable by one developer in 1-2 days; not an epic."},
+    {"id": "T3", "rule": "Names the concrete service, component, API or file it changes."},
+    {"id": "T4", "rule": "Includes a measurable definition of done."},
+    {"id": "T5", "rule": "References its parent user story and does not introduce scope the story lacks."},
+    {"id": "T6", "rule": "Uses unambiguous language with no vague terms such as 'handle', 'support', 'etc.' without specifics."}
+  ],
+  "acceptance_criteria": [
+    {"id": "A1", "rule": "Is written as 'Given <precondition>, When <action>, Then <expected outcome>'."},
+    {"id": "A2", "rule": "Tests exactly one behaviour (atomic)."},
+    {"id": "A3", "rule": "Expected outcome is observable and measurable (status code, value, message, state change)."},
+    {"id": "A4", "rule": "Is independently verifiable by an automated or manual test."},
+    {"id": "A5", "rule": "Contains no implementation detail and no subjective words such as 'quickly' or 'user-friendly'."}
+  ]
+}

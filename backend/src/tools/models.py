@@ -96,6 +96,7 @@ class RequirementsState(TypedDict, total=False):
     # Dedup: items that already exist
     user_stories_existing: Annotated[List[ExistingMatch], last_value_reducer]
     tasks_existing: Annotated[List[ExistingMatch], last_value_reducer]
+    acceptance_criteria_existing: Annotated[List[ExistingMatch], last_value_reducer]
 
     current_stage: Annotated[str, last_value_reducer]
 
@@ -109,6 +110,9 @@ class WorkflowState(RequirementsState, total=False):
     hitl_enabled: Annotated[bool, last_value_reducer]
     tc_enabled: Annotated[bool, last_value_reducer]
     ia_enabled: Annotated[bool, last_value_reducer]
+    # Quality steps run only when explicitly True (LangGraph defaults unset bools to False).
+    guidelines_enabled: Annotated[bool, last_value_reducer]
+    dedup_enabled: Annotated[bool, last_value_reducer]
 
     # Per-run settings
     model_alias: Annotated[Optional[str], last_value_reducer]
