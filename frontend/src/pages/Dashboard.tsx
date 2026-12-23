@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom'
-import { getRuns } from '../utils/storage'
+import { useRuns } from '../hooks/useRuns'
 import EmptyState from '../components/EmptyState'
 
 export default function Dashboard() {
-  const runs = getRuns()
+  const { data: runs, isLoading, isError, error } = useRuns()
 
   return (
     <div>
@@ -17,7 +17,13 @@ export default function Dashboard() {
         </Link>
       </div>
 
-      {runs.length === 0 ? (
+      {isLoading ? (
+        <p className="text-sm text-muted py-10 text-center">Loading runs…</p>
+      ) : isError ? (
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-md px-4 py-3">
+          Could not load runs: {error instanceof Error ? error.message : 'request failed'}. Is the backend running?
+        </div>
+      ) : !runs || runs.length === 0 ? (
         <EmptyState message="No runs yet — create your first run to get started" />
       ) : (
         <div className="space-y-3">
@@ -30,7 +36,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className="font-medium text-ink group-hover:text-cobalt transition-colors">
-                    {run.product_name}
+                    {run.product_name ?? 'Untitled run'}
                   </span>
                   <span className="text-xs text-muted font-mono">{run.thread_id.slice(0, 8)}</span>
                 </div>
@@ -44,18 +50,18 @@ export default function Dashboard() {
                   >
                     {run.status}
                   </span>
-                  <span className="text-xs text-muted">
-                    {new Date(run.created_at).toLocaleDateString()}
-                  </span>
+                  {run.created_at && (
+                    <span className="text-xs text-muted">
+                      {new Date(run.created_at).toLocaleDateString()}
+                    </span>
+                  )}
                 </div>
               </div>
-              {run.result && (
-                <div className="mt-2 flex gap-5 text-xs text-muted">
-                  <span>{run.result.user_stories?.length ?? 0} stories</span>
-                  <span>{run.result.tasks?.length ?? 0} tasks</span>
-                  <span>{run.result.acceptance_criteria?.length ?? 0} AC items</span>
-                </div>
-              )}
+              <div className="mt-2 flex gap-5 text-xs text-muted">
+                <span>{run.stories_count} stories</span>
+                <span>{run.tasks_count} tasks</span>
+                <span>{run.ac_count} AC items</span>
+              </div>
             </Link>
           ))}
         </div>

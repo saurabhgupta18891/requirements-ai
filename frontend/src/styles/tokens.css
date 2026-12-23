@@ -1,0 +1,30 @@
+/* Design tokens — see docs/FRONTEND_DESIGN.md */
+:root {
+  /* Colors */
+  --color-base: #F7F8FA;
+  --color-surface: #ECEEF2;
+  --color-border: #DDE1E9;
+  --color-muted: #9099A8;
+  --color-ink: #1A1F2E;
+  --color-cobalt: #1B4FD8;
+  --color-cobalt-light: #E8EFFE;
+  --color-cobalt-dark: #0F3A9E;
+  --color-approved: #15803D;
+  --color-rejected: #DC2626;
+  --color-pending: #B45309;
+  --color-existing: #6B21A8;
+
+  /* Font families */
+  --font-display: 'Sora', system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+
+  /* Type scale */
+  --text-page-heading: 700 24px/1.25 var(--font-display);
+  --text-stage-title: 600 18px/1.3 var(--font-display);
+  --text-section-label: 500 14px/1.3 var(--font-display);
+  --text-body: 400 15px/1.5 var(--font-sans);
+  --text-input: 400 14px/1.4 var(--font-sans);
+  --text-req-id: 400 12px/1.2 var(--font-mono);
+  --text-chip: 400 11px/1.2 var(--font-mono);
+}

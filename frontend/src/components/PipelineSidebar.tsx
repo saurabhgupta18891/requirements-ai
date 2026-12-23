@@ -1,0 +1,43 @@
+import type { StageKey } from '../types'
+
+export const STAGES: Array<{ key: StageKey; label: string }> = [
+  { key: 'user_stories', label: 'User Stories' },
+  { key: 'tasks', label: 'Tasks' },
+  { key: 'acceptance_criteria', label: 'Acceptance Criteria' },
+]
+
+interface Props {
+  counts: Record<StageKey, number>
+  featureRequestCount: number
+  active: StageKey
+  onSelect: (stage: StageKey) => void
+}
+
+export default function PipelineSidebar({ counts, featureRequestCount, active, onSelect }: Props) {
+  return (
+    <nav aria-label="Pipeline stages" className="w-48 shrink-0 space-y-1">
+      <h2 className="text-xs font-medium text-muted uppercase tracking-wide mb-2">Pipeline</h2>
+      <div className="flex items-center justify-between px-3 py-2 text-sm text-muted">
+        <span>Feature requests</span>
+        <span className="font-mono text-xs">{featureRequestCount}</span>
+      </div>
+      {STAGES.map(stage => {
+        const isActive = stage.key === active
+        return (
+          <button
+            key={stage.key}
+            type="button"
+            onClick={() => onSelect(stage.key)}
+            aria-current={isActive ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-left transition-colors ${
+              isActive ? 'bg-cobalt-light text-cobalt font-medium' : 'text-ink hover:bg-surface'
+            }`}
+          >
+            <span>{stage.label}</span>
+            <span className="font-mono text-xs opacity-70">{counts[stage.key] || '—'}</span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}

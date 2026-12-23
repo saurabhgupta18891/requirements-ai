@@ -13,7 +13,13 @@ export default {
         cobalt: {
           DEFAULT: '#1B4FD8',
           hover: '#1640B0',
+          light: '#E8EFFE',
+          dark: '#0F3A9E',
         },
+        approved: '#15803D',
+        rejected: '#DC2626',
+        pending: '#B45309',
+        existing: '#6B21A8',
       },
       fontFamily: {
         sans: ['IBM Plex Sans', 'system-ui', 'sans-serif'],
