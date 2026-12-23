@@ -4,6 +4,7 @@ import json
 from unittest.mock import patch
 
 import pytest
+from pydantic import ValidationError
 
 from agents import ac_to_testcase, downstream_promotion, guidelines_regenerate, review
 from tools.models import ProductContext, Requirement, TestStep
@@ -44,7 +45,7 @@ def test_test_type_aliases_are_normalised():
     assert tc(1, test_type="Error").test_type == "negative"
     assert tc(2, test_type="boundary").test_type == "edge"
     assert tc(3, test_type="positive").test_type == "functional"
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         tc(4, test_type="load")
 
 
@@ -187,6 +188,19 @@ def rules(vs):
 def test_gate_flags_criteria_without_test_cases_and_incomplete_cases():
     violations = downstream_promotion.check_structure([], [], [ac(1), ac(2)], [tc(1, steps=[], expected_result=None)])
     assert rules(violations) == {("ac_has_test_case", "AC-002"), ("tc_has_steps", "TC-001"), ("tc_has_expected_result", "TC-001")}
+
+
+def test_gate_flags_steps_without_an_expected_result():
+    case = tc(1, steps=[{"action": "a", "expected": "ok"}, {"action": "b", "expected": " "}, "c"])
+    violations = downstream_promotion.check_structure([], [], [ac(1)], [case])
+    assert [v["message"] for v in violations if v["rule"] == "tc_steps_have_expected"] == [
+        "Step 2 has no expected result", "Step 3 has no expected result"]
+
+
+def test_prompt_demands_test_data_and_an_expected_result_on_every_step():
+    prompt = ac_to_testcase.SYSTEM_PROMPT
+    assert "EVERY step has an \"expected\" result" in prompt
+    assert "actual test data" in prompt and "response is received" in prompt
 
 
 def test_gate_flags_test_case_with_unknown_parent():

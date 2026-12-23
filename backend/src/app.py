@@ -6,7 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -15,6 +15,7 @@ from logging_config import setup_logging
 from tools.models import ProductContext, Requirement, WorkflowState
 from tools.session_store import init_tables, write_session, get_last_session
 from tools.run_store import init_table as init_runs_table, write_run, list_runs, get_run
+from tools.export import ExportError, build_export, parse_stages
 from tools.review_store import init_table as init_review_table, list_review_records
 
 setup_logging(level=settings.log_level if not settings.debug else "DEBUG")
@@ -56,6 +57,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],  # lets the browser read the export file name
 )
 
 
@@ -231,7 +233,7 @@ def resume(req: ResumeRequest):
     try:  # reject bad input before the graph moves, so the run stays resumable
         validate_decisions([i["id"] for i in pending["items"]], parse_decisions(req.decisions))
     except ReviewError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     t0 = time.perf_counter()
     result = _workflow_app.invoke(
@@ -287,6 +289,23 @@ def get_run_detail(thread_id: str):
         except Exception:
             logger.exception("could not read pending review for %s", thread_id)
     return run
+
+
+@app.get("/runs/{thread_id}/export")
+def export_run(thread_id: str, format: str = "xlsx", stages: Optional[str] = None):
+    """Download a run as json | markdown | xlsx | jira_csv; `stages` is a comma-separated subset."""
+    run = get_run(thread_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    try:
+        result = build_export(run, format, parse_stages(stages))
+    except ExportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(
+        content=result.content,
+        media_type=result.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+    )
 
 
 @app.get("/runs/{thread_id}/reviews")

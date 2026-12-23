@@ -23,9 +23,10 @@ For each acceptance criterion, write 1-{max_per_ac} test cases:
 2. Cover the criterion's main behaviour first; add a second test only for a distinct negative or edge scenario
 3. test_type is one of: "functional" (expected behaviour), "negative" (invalid input / failure handling), "edge" (boundary or unusual state)
 4. preconditions state the system and data state required before the test starts
-5. steps are ordered, concrete actions a tester can run; each step has an "action" and the "expected" observable result of that step
-6. expected_result is the overall pass condition, observable and measurable (status code, value, message, state change)
-7. No implementation detail and no vague words such as "works", "correctly" or "properly" without a measurable meaning
+5. steps are ordered, concrete actions a tester can run, with the actual test data written out (for example an email, a payload field, a count) instead of "valid data" or "some input"
+6. EVERY step has an "expected" result that a tester can observe after that step (status code, message, value, UI state). Never write filler such as "response is received", "page loads" or "action succeeds"
+7. expected_result is the overall pass condition, observable and measurable (status code, value, message, state change)
+8. No implementation detail and no vague words such as "works", "correctly" or "properly" without a measurable meaning
 
 Respond ONLY with a valid JSON array. Each item must have:
 {{

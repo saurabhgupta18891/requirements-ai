@@ -2,7 +2,7 @@
 
 ## Overview
 
-Six phases, each ending with a working and tested slice. Nothing half-finished moves to the next phase.
+Eight phases, each ending with a working and tested slice. Nothing half-finished moves to the next phase.
 
 Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Status last audited against the code on 2026-12-23.
 
@@ -13,8 +13,9 @@ Checklist legend: `[x]` done · `[~]` partially done · `[ ]` not started. Statu
 | 3 | Frontend core | Week 5–6 | 🟢 Done — UI clicked through in a browser against the live stack (2026-12-23) |
 | 4 | HITL review | Week 7 | 🟢 Done — verified end-to-end in a browser against real LLM + Postgres (2026-12-23); see notes in Phase 4 |
 | 5 | Test case generation | Week 8 | 🟢 Done — verified with real LLM and in a browser (2026-12-23); see notes in Phase 5 |
-| 6 | Impact Analysis | Week 9–10 | ⬜ Not started (moved from Phase 5) |
-| 7 | Auth + Export + Billing | Week 11 | ⬜ Not started |
+| 6 | Export + quality hardening | Week 9 | 🟢 Done — verified on a real run and in a browser (2026-12-23); export moved forward from the old Auth + Export + Billing phase |
+| 7 | Impact Analysis | Week 10–11 | ⬜ Not started (needs Neo4j + a second service; moved from Phase 5) |
+| 8 | Auth + Billing | Week 12 | ⬜ Not started |
 
 ---
 
@@ -254,7 +255,42 @@ frontend/tests/
 
 ---
 
-## Phase 6 — Impact Analysis
+## Phase 6 — Export + Quality Hardening
+
+**Goal**: A finished run can leave the app in the formats teams actually use, and the test-case output is tighter. Export was moved forward from the old Auth + Export + Billing phase because it needs no new services; Impact Analysis (Neo4j + a second service) follows it.
+
+### What to build
+
+#### Export (backend)
+- [x] `tools/export.py` — pure builders for `json`, `markdown`, `xlsx` (one sheet per stage + a Summary sheet) and `jira_csv`; spreadsheet formula-injection guard (cells starting with `= + - @` are neutralised)
+- [x] `GET /runs/{id}/export?format=<json|markdown|xlsx|jira_csv>&stages=<comma list>` — streams a download with a safe filename; 404 for an unknown run, 422 for an unknown format or stage
+- [x] Only kept items are exported (rejected items stay out); traceability (`parent_ids`) is included in every format
+- [x] Jira CSV mapping: story → Story, task → Task, acceptance criterion → Sub-task, test case → Test; MUST/SHOULD/COULD/WONT → Highest/High/Medium/Low; `Issue Id` / `Parent Id` columns for the importer
+
+#### Export (frontend)
+- [x] `ExportModal.tsx` — format selector + stage checkboxes (stages without items are disabled); "Export" button on the run page
+- [x] `utils/api.ts` — `exportRun(threadId, format, stages)` downloads the file
+
+#### Quality hardening
+- [x] Test-case prompt: concrete test data in steps, an observable expected result on every step, no "response is received"-style filler
+- [x] Promotion gate: flag test-case steps that have no expected result (`tc_steps_have_expected`)
+- [x] `ruff` installed and clean on `backend/src` and `backend/tests` (`backend/ruff.toml` selects correctness rules only: E4, E7, E9, F, B); fixed the findings (missing `raise … from`, explicit `zip(strict=…)`, blind `pytest.raises`, unused imports)
+
+### Tests
+```
+backend/tests/
+├── test_export.py              # each format's content, stage filter, injection guard, sheet layout, Jira mapping, API errors
+└── test_testcase_agent.py      # (extended) prompt rules, new gate rule
+
+frontend/tests/
+└── ExportModal.test.tsx        # format + stage selection, disabled empty stages, download call
+```
+
+**Phase 6 done when:** From a finished run you can download Excel, Markdown, JSON and Jira CSV with the chosen stages, opened and checked against a real run. ✅ Verified on a real run (4 stories, 7 tasks, 24 criteria, 34 tests): all formats downloaded from the browser, Jira CSV has no dangling parents, unknown format/stage return 422. The tightened test-case prompt now produces concrete test data and an observable result on every step.
+
+---
+
+## Phase 7 — Impact Analysis
 
 **Goal**: After review, users see which existing services and tests are affected by new requirements.
 
@@ -293,13 +329,13 @@ backend/tests/
 └── test_impact_node.py         # background worker starts, errors don't block pipeline
 ```
 
-**Phase 6 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
+**Phase 7 done when:** After review, impact results appear in the UI for at least one service node in Neo4j.
 
 ---
 
-## Phase 7 — Auth + Export + Billing
+## Phase 8 — Auth + Billing
 
-**Goal**: Users log in, have isolated runs, can export results, and are on a free or paid tier.
+**Goal**: Users log in, have isolated runs, and are on a free or paid tier.
 
 ### What to build
 
@@ -308,11 +344,6 @@ backend/tests/
 - [ ] `AppShell` — Clerk `<SignIn>` / `<UserButton>` components
 - [ ] Backend middleware: validate Clerk JWT on all `/api/v1/*` routes
 - [ ] All DB queries scoped to `user_id` from JWT
-
-#### Export
-- [ ] `tools/export.py` — Excel (openpyxl, one sheet per stage), Markdown, JIRA CSV, JSON
-- [ ] `GET /api/v1/runs/:id/export?format=...` — streams file download
-- [ ] `ExportModal.tsx` — format selector + stage checkboxes
 
 #### Stripe Billing
 - [ ] Stripe free tier: 3 full pipeline runs/month
@@ -325,15 +356,13 @@ backend/tests/
 ```
 backend/tests/
 ├── test_auth_middleware.py    # valid JWT passes, missing/expired JWT returns 401
-├── test_export.py             # Excel output has correct sheets, Markdown valid
 └── test_usage.py              # run count increments, limit enforced at 3
 
 frontend/tests/
-├── ExportModal.test.tsx       # format selection, download triggered
 └── UsageBanner.test.tsx       # correct count display, upgrade CTA visible at limit
 ```
 
-**Phase 7 done when:** New user can sign up, run 3 free pipeline runs, see usage counter, upgrade to paid, export results as Excel.
+**Phase 8 done when:** New user can sign up, run 3 free pipeline runs, see usage counter and upgrade to paid; every run is visible only to its owner.
 
 ---
 
@@ -368,16 +397,16 @@ requirements-ai/
 │   │   │   ├── guidelines_regenerate.py  # Phase 2
 │   │   │   ├── review.py                 # Phase 4
 │   │   │   ├── ac_to_testcase.py         # Phase 5
-│   │   │   ├── impact_analysis.py        # Phase 6
+│   │   │   ├── impact_analysis.py        # Phase 7
 │   │   │   └── downstream_promotion.py   # Phase 2
 │   │   ├── tools/
 │   │   │   ├── models.py
 │   │   │   ├── llm.py
 │   │   │   ├── embeddings.py             # Phase 2
 │   │   │   ├── requirement_dedup.py      # Phase 2
-│   │   │   ├── ia_client.py              # Phase 6
-│   │   │   ├── export.py                 # Phase 7
-│   │   │   ├── usage.py                  # Phase 7
+│   │   │   ├── ia_client.py              # Phase 7
+│   │   │   ├── export.py                 # Phase 6
+│   │   │   ├── usage.py                  # Phase 8
 │   │   │   └── session_store.py
 │   │   ├── app.py
 │   │   ├── workflow.py
@@ -395,7 +424,7 @@ requirements-ai/
 │   │   └── utils/                        # Phase 3+
 │   ├── tests/
 │   └── package.json
-├── impact-analysis/                      # Phase 6
+├── impact-analysis/                      # Phase 7
 │   ├── src/
 │   │   ├── stages/
 │   │   └── app.py

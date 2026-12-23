@@ -62,6 +62,9 @@ def check_structure(
                 violations.append(_violation("tc_parent_exists", tc.id, f"Parent {tc.parent_ids} not among acceptance criteria"))
             if not tc.steps:
                 violations.append(_violation("tc_has_steps", tc.id, "Test case has no steps"))
+            for n, step in enumerate(tc.steps, start=1):
+                if not step.expected.strip():
+                    violations.append(_violation("tc_steps_have_expected", tc.id, f"Step {n} has no expected result"))
             if not (tc.expected_result or "").strip():
                 violations.append(_violation("tc_has_expected_result", tc.id, "Test case has no expected result"))
 

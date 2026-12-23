@@ -8,11 +8,11 @@
 | 2 | **RequirementsAI API** (FastAPI) | Pipeline orchestration | 1 |
 | 3 | **PostgreSQL + pgvector** | LangGraph checkpoints + embeddings | 1 |
 | 4 | **LiteLLM proxy** | LLM gateway / spend tracking | 1 |
-| 5 | **Impact Analysis API** (FastAPI) | Separate IA service | 6 |
-| 6 | **Neo4j** | Knowledge graph | 6 |
+| 5 | **Impact Analysis API** (FastAPI) | Separate IA service | 7 |
+| 6 | **Neo4j** | Knowledge graph | 7 |
 
 **MVP (Phases 1–4):** 3 services — frontend, FastAPI backend, PostgreSQL+pgvector.
-**Full product (Phases 6–7):** all 6.
+**Full product (Phases 7–8):** all 6.
 
 ---
 
@@ -57,8 +57,8 @@ For the MVP (Phases 1–4):
 | FastAPI backend | **Railway** (hobby plan) | ~$5/mo |
 | PostgreSQL + pgvector | **Supabase free tier** | Free (500MB, pgvector supported) |
 | LiteLLM | Skip initially — call OpenAI directly | $0 |
-| Neo4j (Phase 6) | **Neo4j Aura Free** | Free (50K nodes, 1 DB) |
-| Impact Analysis API (Phase 6) | Second Railway service | ~$5/mo |
+| Neo4j (Phase 7) | **Neo4j Aura Free** | Free (50K nodes, 1 DB) |
+| Impact Analysis API (Phase 7) | Second Railway service | ~$5/mo |
 
 ### Alternative: Fly.io free tier
 - 3 shared-CPU VMs (256MB RAM each)

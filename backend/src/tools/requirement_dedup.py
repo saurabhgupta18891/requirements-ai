@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from config import settings
 from tools.embeddings import embed_texts
-from tools.llm import get_llm_client, parse_llm_json_response
+from tools.llm import parse_llm_json_response
 from tools.models import ExistingMatch, Requirement
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def upsert_corpus(rows: List[Dict[str, Any]], vectors: List[List[float]], source
     """Insert/refresh existing requirements (dicts with id, level, title, description)."""
     with _conn() as conn:
         with conn.cursor() as cur:
-            for row, vec in zip(rows, vectors):
+            for row, vec in zip(rows, vectors, strict=False):
                 cur.execute(
                     """
                     INSERT INTO requirement_embeddings
@@ -161,7 +161,7 @@ def dedup_items(
 
     new_items: List[Requirement] = []
     matches: List[ExistingMatch] = []
-    for item, vec in zip(items, vectors):
+    for item, vec in zip(items, vectors, strict=False):
         try:
             candidates = find_candidates(vec, level, top_k)
         except Exception as exc:

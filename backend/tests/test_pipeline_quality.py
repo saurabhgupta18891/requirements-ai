@@ -5,7 +5,6 @@ import re
 from contextlib import ExitStack
 from unittest.mock import patch
 
-import pytest
 
 from tools import requirement_dedup as rd
 from tools.models import ProductContext, Requirement

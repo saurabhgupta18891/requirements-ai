@@ -6,6 +6,7 @@ import PipelineSidebar, { STAGES } from '../components/PipelineSidebar'
 import StagePanel from '../components/StagePanel'
 import ReviewModal from '../components/ReviewModal'
 import ReviewToolbar from '../components/ReviewToolbar'
+import ExportModal from '../components/ExportModal'
 import type { ReviewControls } from '../components/RequirementCard'
 import { describeError } from '../utils/api'
 import { runStatusLabel } from '../utils/status'
@@ -79,6 +80,7 @@ function ReviewableStage({ threadId, title, pending, existing, rejected }: Revie
 export default function PipelineView() {
   const { threadId } = useParams<{ threadId: string }>()
   const [selectedStage, setSelectedStage] = useState<StageKey | null>(null)
+  const [exporting, setExporting] = useState(false)
   const { data: run, isLoading, isError } = useRun(threadId)
 
   if (isLoading) {
@@ -140,6 +142,12 @@ export default function PipelineView() {
         >
           {isInProgress(run.status) ? `${run.status}…` : runStatusLabel(run.status)}
         </span>
+        {STAGES.some(s => (run[s.key]?.length ?? 0) > 0) && (
+          <button type="button" onClick={() => setExporting(true)}
+            className="text-sm px-3 py-1.5 rounded-md border border-border text-ink hover:bg-surface transition-colors">
+            Export
+          </button>
+        )}
       </div>
 
       <div className="flex gap-8">
@@ -170,6 +178,7 @@ export default function PipelineView() {
           />
         )}
       </div>
+      {exporting && <ExportModal run={run} onClose={() => setExporting(false)} />}
     </div>
   )
 }

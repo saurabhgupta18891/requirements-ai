@@ -5,7 +5,7 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from tools.models import Requirement, WorkflowState, ProductContext
+from tools.models import Requirement, WorkflowState
 
 
 def make_feature_request(id: str, title: str, description: str) -> Requirement:

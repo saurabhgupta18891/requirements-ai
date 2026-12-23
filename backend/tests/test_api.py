@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
 import app as app_module
@@ -135,7 +136,7 @@ def test_start_requires_feature_requests(client):
 
 def test_start_rejects_malformed_feature_request(client):
     # Requirement needs title + description
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         client.post("/start", json={"feature_requests": [{"title": "only title"}]})
 
 

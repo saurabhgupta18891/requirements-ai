@@ -1,4 +1,4 @@
-import type { PendingReview, ReviewDecision, RunDetail, RunSummary } from '../types'
+import type { PendingReview, ReviewDecision, RunDetail, RunSummary, StageKey } from '../types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8017'
 
@@ -111,4 +111,52 @@ export function describeError(err: unknown): string {
     /* not JSON */
   }
   return raw || 'Request failed'
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+
+export type ExportFormat = 'xlsx' | 'markdown' | 'jira_csv' | 'json'
+
+export const EXPORT_FORMATS: Array<{ key: ExportFormat; label: string; hint: string; extension: string }> = [
+  { key: 'xlsx', label: 'Excel (.xlsx)', hint: 'One sheet per stage plus a summary', extension: 'xlsx' },
+  { key: 'markdown', label: 'Markdown (.md)', hint: 'A readable document for wikis and pull requests', extension: 'md' },
+  { key: 'jira_csv', label: 'Jira CSV (.csv)', hint: 'Stories, tasks, sub-tasks and tests for the Jira importer', extension: 'csv' },
+  { key: 'json', label: 'JSON (.json)', hint: 'Everything, for scripts and other tools', extension: 'json' },
+]
+
+/** File name from a Content-Disposition header, or a fallback. */
+export function filenameFromDisposition(header: string | null, fallback: string): string {
+  const match = header?.match(/filename="?([^";]+)"?/i)
+  return match?.[1] ?? fallback
+}
+
+/** Download a run in the given format; `stages` limits what is included. */
+export async function exportRun(
+  threadId: string,
+  format: ExportFormat,
+  stages: StageKey[]
+): Promise<{ blob: Blob; filename: string }> {
+  const query = new URLSearchParams({ format, stages: stages.join(',') })
+  const res = await fetch(`${BASE}/runs/${encodeURIComponent(threadId)}/export?${query}`)
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `HTTP ${res.status}`)
+  }
+  const extension = EXPORT_FORMATS.find(f => f.key === format)?.extension ?? format
+  return {
+    blob: await res.blob(),
+    filename: filenameFromDisposition(res.headers.get('Content-Disposition'), `requirements.${extension}`),
+  }
+}
+
+/** Hand a blob to the browser as a file download. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
 }
